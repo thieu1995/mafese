@@ -7,12 +7,17 @@
 """
 Refs:
 1. https://docs.scipy.org/doc/scipy/reference/stats.html#correlation-functions
-2. https://scikit-learn.org/stable/modules/classes.html#module-sklearn.feature_selection
+2. https://scikit-learn.org/stable/api/sklearn.feature_selection.html
 """
 
+from math import ceil
+from numbers import Integral, Real
 import numpy as np
 from sklearn.feature_selection import chi2, f_classif, mutual_info_classif
 from sklearn.feature_selection import r_regression, f_regression, mutual_info_regression
+from sklearn.metrics import pairwise_distances_chunked
+from sklearn.preprocessing import MinMaxScaler
+from sklearn.utils import check_random_state
 from scipy import stats
 
 
@@ -52,236 +57,101 @@ def select_bests(importance_scores=None, n_features=3):
     n_features : int, float. default=3
         Number of selected features.
 
-        - If `float`, it should be in range of (0, 1). That represent the percentile of the highest scores.
-        - If `int`, it should be in range of (1, N-1). N is total number of features in your dataset.
+        A fraction in (0, 1) is rounded up to a number of features. An integer
+        is an absolute count between 1 and the number of input features.
 
     Returns
     -------
     mask: Number of top features to select.
 
     """
-    max_features = len(importance_scores)
-    if type(n_features) in (int, float):
-        if type(n_features) is float:
-            if 0 < n_features < 1:
-                n_features = int(n_features * max_features) + 1
-            else:
-                raise ValueError("n_features based on percentile should has value in range (0, 1).")
-        if n_features < 1 or n_features > max_features:
-            raise ValueError(f"n_features should has value in range [1, {max_features}].")
-    else:
-        raise ValueError("n_features should be int if based on k highest scores, or float if based on percentile of highest scores.")
-    mask = np.zeros(importance_scores.shape, dtype=bool)
-    mask[np.argsort(importance_scores, kind="mergesort")[-n_features:]] = 1
+    scores = np.asarray(importance_scores)
+    if isinstance(n_features, Real) and not isinstance(n_features, Integral):
+        if not 0 < n_features < 1:
+            raise ValueError("A fractional n_features must be in (0, 1).")
+        n_features = ceil(n_features * scores.size)
+    if isinstance(n_features, bool) or not isinstance(n_features, Integral) or not 1 <= n_features <= scores.size:
+        raise ValueError(f"n_features must be an integer in [1, {scores.size}] or a fraction in (0, 1).")
+    # Undefined scores are least useful. Positive infinity can be a valid F-score.
+    ranked_scores = np.where(np.isnan(scores), -np.inf, scores)
+    mask = np.zeros(scores.size, dtype=bool)
+    mask[np.argsort(ranked_scores, kind="stable")[-n_features:]] = True
     return mask
 
 
-def relief_func(X, y, n_neighbors=5, n_bins=10, problem="classification", normalized=True, **kwargs):
-    """
-    Performs Relief feature selection on the input dataset X and target variable y.
-    Returns a vector of feature importance scores.
-
-    Parameters
-    ----------
-    X : numpy array
-        Input dataset of shape (n_samples, n_features).
-
-    y : numpy array
-        Target variable of shape (n_samples,).
-
-    n_neighbors : int, default=5
-        Number of neighbors to use for computing feature importance scores.
-
-    n_bins : int, default=10
-        Number of bins to use for discretizing the target variable in regression problems.
-
-    problem : str
-        The problem of dataset, either regression or classification
-        If `regression`, discretize the target variable into n_bins classes
-
-    normalized : bool, default=True
-        Normalize feature importance scores by the number of instances in the dataset
-
-    Returns
-    -------
-    importance score : np.ndarray
-        Vector of feature importance scores, with shape (n_features,).
-    """
-    # Initialize feature importance scores to zero
-    importance_scores = np.zeros(X.shape[1])
-
-    # Regression problem: discretize the target variable into n_bins classes
+def _relief_targets(y, problem, n_bins):
     if problem == "regression":
-        y_bins = np.linspace(np.min(y), np.max(y), n_bins)
-        y = np.digitize(y, y_bins) - 1
+        if isinstance(n_bins, bool) or not isinstance(n_bins, Integral) or n_bins < 2:
+            raise ValueError("n_bins must be an integer of at least 2.")
+        edges = np.linspace(y.min(), y.max(), n_bins + 1)[1:-1]
+        y = np.digitize(y, edges)
+    return np.unique(y, return_inverse=True, return_counts=True)[1:]
 
-    # Compute distance matrix between instances in the dataset
-    dist_matrix = np.sqrt(np.sum((X[:, np.newaxis, :] - X[np.newaxis, :, :]) ** 2, axis=-1))
 
-    # Loop over instances in the dataset
-    for i in range(X.shape[0]):
-        # Get the target value of the current instance
-        target_value = y[i]
+def _relief_scores(X, labels, counts, n_neighbors, normalized, per_class):
+    if isinstance(n_neighbors, bool) or not isinstance(n_neighbors, Integral) or n_neighbors < 1:
+        raise ValueError("n_neighbors must be a positive integer.")
+    scores = np.zeros(X.shape[1])
+    if counts.size < 2:
+        return scores
 
-        # Find the indices of the n_neighbors nearest instances with different target labels
-        indices = np.argsort(dist_matrix[i])
-        neighbors = []
-        for j in range(len(indices)):
-            if len(neighbors) == n_neighbors:
-                break
-            if y[indices[j]] != target_value:
-                neighbors.append(indices[j])
+    start = 0
+    for distances in pairwise_distances_chunked(X, metric="manhattan"):
+        for row, row_distances in enumerate(distances, start):
+            ordered = np.argsort(row_distances, kind="stable")
+            ordered = ordered[ordered != row]
+            label = labels[row]
+            hits = ordered[labels[ordered] == label][:n_neighbors]
+            if hits.size:
+                scores -= np.abs(X[hits] - X[row]).mean(axis=0)
 
-        # Update feature importance scores based on the distances to the nearest neighbors
-        for j in range(X.shape[1]):
-            diff = np.abs(X[i, j] - X[neighbors, j])
-            importance_scores[j] += np.sum(diff) / n_neighbors
+            if per_class:
+                for other in range(counts.size):
+                    if other != label:
+                        misses = ordered[labels[ordered] == other][:n_neighbors]
+                        weight = counts[other] / (len(labels) - counts[label])
+                        scores += weight * np.abs(X[misses] - X[row]).mean(axis=0)
+            else:
+                miss = ordered[labels[ordered] != label][0]
+                scores += np.abs(X[miss] - X[row])
+        start += len(distances)
+    return scores / len(labels) if normalized else scores
 
-    # Normalize feature importance scores by the number of instances in the dataset
-    if normalized:
-        importance_scores /= X.shape[0]
-    return importance_scores
+
+def relief_func(X, y, n_neighbors=5, n_bins=10, problem="classification", normalized=True, **kwargs):
+    """Score features by the difference between the nearest hit and nearest miss.
+
+    Use every row and scale feature differences by the training feature ranges.
+    For regression, use equal-width target bins as classes.
+    """
+    labels, counts = _relief_targets(y, problem, n_bins)
+    return _relief_scores(MinMaxScaler().fit_transform(X), labels, counts, 1, normalized, per_class=False)
 
 
 def relief_f_func(X, y, n_neighbors=5, n_bins=10, problem="classification", normalized=True, **kwargs):
+    """Score features with Relief-F using up to n_neighbors hits and misses per class."""
+    labels, counts = _relief_targets(y, problem, n_bins)
+    return _relief_scores(MinMaxScaler().fit_transform(X), labels, counts, n_neighbors, normalized, per_class=True)
+
+
+def vls_relief_f_func(X, y, n_neighbors=5, n_bins=10, problem="classification", normalized=True, random_state=None, **kwargs):
+    """Run Relief-F on random feature subsets and retain each feature's maximum score.
+
+    A random partition covers every feature. Additional random subsets give
+    features opportunities to be evaluated with different neighbors.
     """
-    Performs Relief-F feature selection on the input dataset X and target variable y.
-    Returns a vector of feature importance scores
-
-    Parameters
-    ----------
-    X : numpy array
-        Input dataset of shape (n_samples, n_features).
-
-    y : numpy array
-        Target variable of shape (n_samples,).
-
-    n_neighbors : int, default=5
-        Number of neighbors to use for computing feature importance scores.
-
-    n_bins : int, default=10
-        Number of bins to use for discretizing the target variable in regression problems.
-
-    problem : str
-        The problem of dataset, either regression or classification
-        If `regression`, discretize the target variable into n_bins classes
-
-    normalized : bool, default=True
-        Normalize feature importance scores by the number of instances in the dataset
-
-    Returns
-    -------
-    importance score : np.ndarray
-        Vector of feature importance scores, with shape (n_features,).
-    """
-    # Initialize feature importance scores to zero for each class
+    X = MinMaxScaler().fit_transform(X)
+    labels, counts = _relief_targets(y, problem, n_bins)
     n_features = X.shape[1]
-    # Regression problem: discretize the target variable into n_bins classes
-    if problem == "regression":
-        y_bins = np.linspace(np.min(y), np.max(y), n_bins)
-        y = np.digitize(y, y_bins) - 1
-    n_classes = len(np.unique(y))
-    importance_scores = np.zeros((n_features, n_classes))
+    size = ceil(np.sqrt(n_features))
+    rng = check_random_state(random_state)
+    order = rng.permutation(n_features)
+    subsets = [order[start:start + size] for start in range(0, n_features, size)]
+    if size < n_features:
+        subsets.extend(rng.choice(n_features, size, replace=False) for _ in range(max(0, 10 - len(subsets))))
 
-    # Compute distance matrix between instances in the dataset
-    dist_matrix = np.sqrt(np.sum((X[:, np.newaxis, :] - X[np.newaxis, :, :]) ** 2, axis=-1))
-
-    # Loop over instances in the dataset
-    for i in range(X.shape[0]):
-        # Get the target value of the current instance
-        target_value = y[i]
-
-        # Find the indices of the n_neighbors nearest instances with different target labels
-        indices = np.argsort(dist_matrix[i])
-        neighbors_diff = []
-        neighbors_same = []
-        for j in range(len(indices)):
-            if len(neighbors_diff) == n_neighbors and len(neighbors_same) == n_neighbors:
-                break
-            if y[indices[j]] != target_value:
-                neighbors_diff.append(indices[j])
-            else:
-                neighbors_same.append(indices[j])
-
-        # Update feature importance scores based on the distances to the nearest neighbors
-        for j in range(X.shape[1]):
-            diff = np.abs(X[i, j] - X[neighbors_diff, j])
-            importance_scores[j, target_value] += np.sum(diff) / n_neighbors
-            same = np.abs(X[i, j] - X[neighbors_same, j])
-            importance_scores[j, target_value] -= np.sum(same) / n_neighbors
-
-    # Combine feature importance scores for each class using a weighted average based on the frequency of each class
-    class_freq = np.bincount(y) / y.shape[0]
-    importance_scores_weighted = np.dot(importance_scores, class_freq)
-
-    # Normalize feature importance scores by the number of instances in the dataset
-    if normalized:
-        importance_scores_weighted /= X.shape[0]
-    return importance_scores_weighted
-
-
-def vls_relief_f_func(X, y, n_neighbors=5, n_bins=10, problem="classification", normalized=True, **kwargs):
-    """
-    Performs Very Large Scale ReliefF feature selection on the input dataset X and target variable y.
-    Returns a vector of feature importance scores
-
-    Parameters
-    ----------
-    X : numpy array
-        Input dataset of shape (n_samples, n_features).
-
-    y : numpy array
-        Target variable of shape (n_samples,).
-
-    n_neighbors : int, default=5
-        Number of neighbors to use for computing feature importance scores.
-
-    n_bins : int, default=10
-        Number of bins to use for discretizing the target variable in regression problems.
-
-    problem : str
-        The problem of dataset, either regression or classification
-        If `regression`, discretize the target variable into n_bins classes
-
-    normalized : bool, default=True
-        Normalize feature importance scores by the number of instances in the dataset
-
-    Returns
-    -------
-    importance score : np.ndarray
-        Vector of feature importance scores, with shape (n_features,).
-    """
-    n_samples, n_features = X.shape
-    # Regression problem: discretize the target variable into n_bins classes
-    if problem == "regression":
-        y_bins = np.linspace(np.min(y), np.max(y), n_bins)
-        y = np.digitize(y, y_bins) - 1
-    relevance_scores = np.zeros(n_features)
-    redundancy_scores = np.zeros(n_features)
-
-    for i in range(n_samples):
-        # Randomly select k neighbors
-        neighbors = np.random.choice(n_samples, n_neighbors, replace=False)
-
-        for j in range(n_features):
-            feature_values = X[neighbors, j]
-
-            # Calculate relevance score
-            relevant_diff = np.abs(feature_values - X[i, j])
-            relevance_scores[j] += np.sum(relevant_diff * (y[neighbors] != y[i]))
-
-            # Calculate redundancy score
-            redundant_diff = np.abs(feature_values - feature_values[:, np.newaxis])
-            redundancy_scores[j] += np.sum(redundant_diff)
-
-    # Normalize the scores
-    relevance_scores /= (n_samples * n_neighbors)
-    redundancy_scores /= (n_samples * n_neighbors * (n_samples - 1))
-
-    # Compute the feature importance by subtracting redundancy from relevance
-    feature_importance = relevance_scores - redundancy_scores
-
-    # Normalize feature importance scores by the number of instances in the dataset
-    if normalized:
-        feature_importance /= X.shape[0]
-    return feature_importance
+    scores = np.full(n_features, -np.inf)
+    for subset in subsets:
+        subset_scores = _relief_scores(X[:, subset], labels, counts, n_neighbors, normalized, per_class=True)
+        scores[subset] = np.maximum(scores[subset], subset_scores)
+    return scores

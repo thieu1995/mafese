@@ -4,7 +4,6 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numpy as np
 from sklearn.feature_selection import SelectFromModel
 from mafese.selector import Selector
 from mafese.utils import validator
@@ -96,9 +95,3 @@ class TreeSelector(Selector):
             return get_tree_based_estimator(self.problem, estimator_name, paras)
         else:
             raise TypeError("Estimator should be a string.")
-
-    def fit(self, X, y=None):
-        self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.get_support()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]

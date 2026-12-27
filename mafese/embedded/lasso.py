@@ -6,6 +6,8 @@
 
 import numpy as np
 from sklearn.feature_selection import SelectFromModel
+from sklearn.linear_model import Lasso
+from sklearn.preprocessing import LabelEncoder
 from mafese.selector import Selector
 from mafese.utils import validator
 from mafese.utils.estimator import get_lasso_based_estimator
@@ -98,8 +100,8 @@ class LassoSelector(Selector):
         else:
             raise TypeError("Estimator should be a string.")
 
-    def fit(self, X, y=None):
-        self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.get_support()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]
+    def fit(self, X, y=None, **fit_params):
+        if self.problem == "classification" and y is not None and isinstance(self.estimator, Lasso):
+            if np.asarray(y).dtype.kind in "OSU":
+                y = LabelEncoder().fit_transform(y)
+        return super().fit(X, y, **fit_params)

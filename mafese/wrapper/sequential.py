@@ -4,7 +4,6 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numpy as np
 from sklearn.feature_selection import SequentialFeatureSelector as SFS
 from mafese.selector import Selector
 from mafese.utils import validator
@@ -37,8 +36,8 @@ class SequentialSelector(Selector):
         The parameters of the estimator, please see the official document of scikit-learn to selected estimator.
         If None, we use the default parameter for selected estimator
 
-    n_features : int or float, default=3
-        The number of features to select. If `None`, half of the features are selected.
+    n_features : int, float or "auto", default=3
+        With "auto" and no tolerance, half of the features are selected. `None` also selects half.
         If integer, the parameter is the absolute number of features to select.
         If float between 0 and 1, it is the fraction of features to  select.
 
@@ -110,7 +109,9 @@ class SequentialSelector(Selector):
         self.scoring = scoring
         self.cv = cv
         self.n_jobs = n_jobs
-        self.selector = SFS(estimator=self.estimator, n_features_to_select=self.n_features, direction=self.direction)
+        count = "auto" if self.n_features is None else self.n_features
+        self.selector = SFS(estimator=self.estimator, n_features_to_select=count, direction=self.direction,
+                            tol=self.tol, scoring=self.scoring, cv=self.cv, n_jobs=self.n_jobs)
 
     def _set_estimator(self, estimator=None, paras=None):
         if type(estimator) is str:
@@ -120,9 +121,3 @@ class SequentialSelector(Selector):
             return estimator
         else:
             raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
-
-    def fit(self, X, y=None):
-        self.selector = self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.support_.copy()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]

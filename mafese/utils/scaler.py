@@ -6,7 +6,7 @@
 
 import numpy as np
 from scipy.stats import boxcox, yeojohnson
-from scipy.special import inv_boxcox
+from scipy.special import inv_boxcox, inv_boxcox1p
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler
 
@@ -138,19 +138,17 @@ class BoxCoxScaler(BaseEstimator, TransformerMixin):
         self.lmbda = lmbda
 
     def fit(self, X, y=None):
-        # Estimate the lambda parameter from the data if not provided
-        if self.lmbda is None:
-            _, self.lmbda = boxcox(X.flatten())
+        self.lmbda_ = boxcox(X.ravel())[1] if self.lmbda is None else self.lmbda
         return self
 
     def transform(self, X):
         # Apply the Box-Cox transformation to the data
-        X_new = boxcox(X.flatten(), lmbda=self.lmbda)
+        X_new = boxcox(X.ravel(), lmbda=getattr(self, "lmbda_", self.lmbda))
         return X_new.reshape(X.shape)
 
     def inverse_transform(self, X):
         # Inverse transform using the original lambda parameter
-        return inv_boxcox(X, self.lmbda)
+        return inv_boxcox(X, getattr(self, "lmbda_", self.lmbda))
 
 
 class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
@@ -159,19 +157,21 @@ class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
         self.lmbda = lmbda
 
     def fit(self, X, y=None):
-        # Estimate the lambda parameter from the data if not provided
-        if self.lmbda is None:
-            _, self.lmbda = yeojohnson(X.flatten())
+        self.lmbda_ = yeojohnson(X.ravel())[1] if self.lmbda is None else self.lmbda
         return self
 
     def transform(self, X):
         # Apply the Yeo-Johnson transformation to the data
-        X_new = boxcox(X.flatten(), lmbda=self.lmbda)
+        X_new = yeojohnson(X.ravel(), lmbda=getattr(self, "lmbda_", self.lmbda))
         return X_new.reshape(X.shape)
 
     def inverse_transform(self, X):
-        # Inverse transform using the original lambda parameter
-        return inv_boxcox(X, self.lmbda)
+        lmbda = getattr(self, "lmbda_", self.lmbda)
+        positive = X >= 0
+        result = np.empty_like(X, dtype=float)
+        result[positive] = inv_boxcox1p(X[positive], lmbda)
+        result[~positive] = -inv_boxcox1p(-X[~positive], 2 - lmbda)
+        return result
 
 
 class SinhArcSinhScaler(BaseEstimator, TransformerMixin):
@@ -210,26 +210,28 @@ class DataTransformer(BaseEstimator, TransformerMixin):
                          "box-cox": BoxCoxScaler, "yeo-johnson": YeoJohnsonScaler}
 
     def __init__(self, scaling_methods=('standard', ), list_dict_paras=None):
+        self.scaling_methods = scaling_methods
+        self.list_dict_paras = list_dict_paras
+        self.scalers = self._build_scalers()
+
+    def _build_scalers(self):
+        scaling_methods, list_dict_paras = self.scaling_methods, self.list_dict_paras
         if type(scaling_methods) is str:
-            if list_dict_paras is None:
-                self.list_dict_paras = [{}]
-            elif type(list_dict_paras) is dict:
-                self.list_dict_paras = [list_dict_paras]
-            else:
+            if list_dict_paras is not None and type(list_dict_paras) is not dict:
                 raise TypeError(f"You use only 1 scaling method, the list_dict_paras should be dict of parameter for that scaler.")
-            self.scaling_methods = [scaling_methods]
+            scaling_methods = [scaling_methods]
+            list_dict_paras = [list_dict_paras]
         elif type(scaling_methods) in (tuple, list, np.ndarray):
             if list_dict_paras is None:
-                self.list_dict_paras = [{}, ]*len(scaling_methods)
-            elif type(list_dict_paras) in (tuple, list, np.ndarray):
-                self.list_dict_paras = list(list_dict_paras)
-            else:
+                list_dict_paras = [None] * len(scaling_methods)
+            elif type(list_dict_paras) not in (tuple, list, np.ndarray):
                 raise TypeError(f"Invalid type of list_dict_paras. Supported type are: tuple, list, or np.ndarray of parameter dict")
-            self.scaling_methods = list(scaling_methods)
         else:
             raise TypeError(f"Invalid type of scaling_methods. Supported type are: str, tuple, list, or np.ndarray")
 
-        self.scalers = [self._get_scaler(technique, paras) for (technique, paras) in zip(self.scaling_methods, self.list_dict_paras)]
+        if len(list_dict_paras) != len(scaling_methods):
+            raise ValueError("Supply one parameter dictionary per scaling method.")
+        return [self._get_scaler(technique, paras) for technique, paras in zip(scaling_methods, list_dict_paras)]
 
     def _get_scaler(self, technique, paras):
         if technique in self.SUPPORTED_SCALERS.keys():
@@ -240,8 +242,10 @@ class DataTransformer(BaseEstimator, TransformerMixin):
             raise ValueError(f"Invalid scaling technique. Supported techniques are {self.SUPPORTED_SCALERS.keys()}")
 
     def fit(self, X, y=None):
-        for idx, _ in enumerate(self.scalers):
-            X = self.scalers[idx].fit_transform(X)
+        scalers = self._build_scalers()
+        for scaler in scalers:
+            X = scaler.fit_transform(X)
+        self.scalers = scalers
         return self
 
     def transform(self, X):

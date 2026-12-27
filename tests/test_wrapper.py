@@ -16,20 +16,22 @@ def test_SequentialSelector_class():
     X = np.random.rand(10, 6)
     y = np.random.randint(0, 2, size=10)
     n_features = 3
-    feat_selector = SequentialSelector(problem="regression", estimator="knn", n_features=n_features, direction="forward")
-    feat_selector.fit(X, y)
-    X_selected = feat_selector.transform(X)
+    feat_selector = SequentialSelector(problem="regression", estimator="knn", n_features=n_features, direction="forward",
+                                       scoring="neg_mean_squared_error", cv=2, n_jobs=1)
+    X_selected = feat_selector.fit_transform(X, y)
     assert X_selected.shape[1] == n_features
     assert len(feat_selector.selected_feature_indexes) == n_features
+    assert feat_selector.selector.scoring == "neg_mean_squared_error"
+    assert feat_selector.selector.cv == 2
+    assert feat_selector.selector.n_jobs == 1
 
 
 def test_RecursiveSelector_class():
     X = np.random.rand(10, 6)
     y = np.random.randint(0, 2, size=10)
     n_features = 3
-    feat_selector = RecursiveSelector(problem="classification", estimator="rf", n_features=3)
-    feat_selector.fit(X, y)
-    X_selected = feat_selector.transform(X)
+    feat_selector = RecursiveSelector(problem="classification", n_features=3, estimator_paras={"n_estimators": 8})
+    X_selected = feat_selector.fit_transform(X, y)
     assert X_selected.shape[1] == n_features
     assert len(feat_selector.selected_feature_indexes) == n_features
 

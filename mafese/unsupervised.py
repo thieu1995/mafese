@@ -5,6 +5,8 @@
 # --------------------------------------------------%
 
 import numpy as np
+from scipy.special import logsumexp
+from sklearn.utils.validation import check_array
 from mafese.selector import Selector
 from mafese.utils import validator
 
@@ -30,6 +32,9 @@ class UnsupervisedSelector(Selector):
         If method is `MAD`, the threshold is depended on MAD values of features
         If method is `DR`, the threshold is depended on DR values of features
         If method is `MCL`, the threshold should set around 10.
+
+    n_features : int or None, default=None
+        Number of columns to select. With None, use the method's score threshold.
 
     Attributes
     ----------
@@ -81,13 +86,6 @@ class UnsupervisedSelector(Selector):
         else:
             raise TypeError(f"Your method needs to be a string.")
 
-    def transform(self, X):
-        return X[:, self.selected_feature_indexes]
-
-    def fit_transform(self, X, y=None, **fit_params):
-        self.fit(X, y)
-        return self.transform(X)
-
     @staticmethod
     def get_var(X):
         """
@@ -101,9 +99,17 @@ class UnsupervisedSelector(Selector):
         """
         Calculate the Variance Inflation Factor (VIF) values of data X
         """
-        cc = np.corrcoef(X, rowvar=False)
-        vif = np.linalg.inv(cc)
-        return vif.diagonal()
+        centered = X - X.mean(axis=0)
+        norms = np.linalg.norm(centered, axis=0)
+        standardized = centered / np.where(norms > 0, norms, 1)
+        _, singular_values, right_vectors = np.linalg.svd(standardized, full_matrices=False)
+        tolerance = np.finfo(float).eps * max(X.shape) * singular_values[0]
+        keep = singular_values > tolerance
+        vectors = right_vectors[keep]
+        # A feature with a component outside the row space is exactly collinear.
+        independent = np.isclose(np.sum(vectors ** 2, axis=0), 1.0, rtol=0, atol=1e-12)
+        vif = np.sum((vectors / singular_values[keep, None]) ** 2, axis=0)
+        return np.where(independent & (norms > 0), np.maximum(vif, 1.0), np.inf)
 
     @staticmethod
     def get_mad(X):
@@ -118,29 +124,22 @@ class UnsupervisedSelector(Selector):
         """
         Calculate the Dispersion Ratio values of data X
         """
-        X = X + 1
-        am = np.mean(X, axis=0)
-        gm = np.power(np.prod(X, axis=0), 1. / X.shape[0])
-        return am / gm
+        minimum = X.min(axis=0)
+        positive = X + np.where(minimum <= -1, 1 - minimum, 1)
+        log_values = np.log(positive)
+        log_am = logsumexp(log_values, axis=0) - np.log(X.shape[0])
+        return np.exp(log_am - log_values.mean(axis=0))
 
     def fit(self, X, y=None):
+        X = check_array(X, dtype=float)
+        values = getattr(self, f"get_{self.method.lower()}")(X)
+        lower_is_better = self.method == "MCL"
         if self.n_features is None:
-            res = getattr(self, f"get_{self.method.lower()}")(X)
-            self.support_values = res
-            if self.method == "MCL":
-                idx = np.where(res <= self.threshold)[0]
-            else:
-                idx = np.where(res >= self.threshold)[0]
+            mask = values <= self.threshold if lower_is_better else values >= self.threshold
         else:
-            self.n_features = validator.check_int("n_features", self.n_features, [1, X.shape[1]])
-            res = getattr(self, f"get_{self.method.lower()}")(X)
-            self.support_values = res
-            if self.method == "MCL":
-                idx = np.argpartition(res, self.n_features)[:self.n_features]
-            else:
-                idx = np.argpartition(res, -self.n_features)[-self.n_features:]
-        if len(idx) == 0:
-            print(f"N selected features set: {self.n_features}, threshold: {self.threshold}, supported values: {self.support_values}")
-        self.selected_feature_indexes = np.sort(idx)
-        self.selected_feature_masks = np.isin(np.arange(len(res)), idx)
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
+            count = validator.check_int("n_features", self.n_features, [1, X.shape[1]])
+            order = np.argsort(values if lower_is_better else -values, kind="stable")
+            mask = np.zeros(X.shape[1], dtype=bool)
+            mask[order[:count]] = True
+        self.support_values = values
+        return self._set_feature_mask(mask)

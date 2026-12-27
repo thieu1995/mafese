@@ -4,7 +4,6 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numpy as np
 from sklearn.feature_selection import RFE
 from mafese.selector import Selector
 from mafese.utils import validator
@@ -84,7 +83,7 @@ class RecursiveSelector(Selector):
 
     SUPPORT = ["svm", "rf", "adaboost", "xgb", "tree"]
 
-    def __init__(self, problem="classification", estimator="knn", estimator_paras=None, n_features=3, step=1, verbose=0, importance_getter="auto"):
+    def __init__(self, problem="classification", estimator="rf", estimator_paras=None, n_features=3, step=1, verbose=0, importance_getter="auto"):
         super().__init__(problem)
         self.estimator = self._set_estimator(estimator, estimator_paras)
         self.estimator_paras = estimator_paras
@@ -103,9 +102,3 @@ class RecursiveSelector(Selector):
             return estimator
         else:
             raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
-
-    def fit(self, X, y=None):
-        self.selector = self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.support_.copy()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]
