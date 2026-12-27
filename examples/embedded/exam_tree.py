@@ -55,8 +55,8 @@ def get_tree_from_mafese(data_type, X, y):
 
     print(feat_selector.SUPPORTED)
 
-    feat_selector.fit(X, y)
-    X_selected = feat_selector.transform(X)
+    feat_selector.fit(data.X_train, data.y_train)
+    X_selected = feat_selector.transform(data.X_test)
     print(X_selected.shape)
     print(X_selected[:1])
     print(feat_selector.selected_feature_masks)
@@ -64,7 +64,8 @@ def get_tree_from_mafese(data_type, X, y):
     print(feat_selector.selected_feature_indexes)
 
     ## Set up evaluating methods
-    results = feat_selector.evaluate(estimator="svm", data=data, metrics=["RMSE", "MSE", "MAPE"])
+    metrics = ["AS", "PS", "RS"] if data_type == "classification" else ["RMSE", "MSE", "MAPE"]
+    results = feat_selector.evaluate(estimator="svm", data=data, metrics=metrics)
     print(results)
 
 

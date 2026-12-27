@@ -6,10 +6,6 @@
 
 from mafese import get_dataset
 
-# Try unknown data
-get_dataset("unknown")
-# Enter: 1
-
 data = get_dataset("Arrhythmia")
 data.split_train_test(test_size=0.2)
 

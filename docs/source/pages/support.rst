@@ -44,8 +44,8 @@ Important links
 * Official document: https://mafese.readthedocs.io/
 * Download releases: https://pypi.org/project/mafese/
 * Issue tracker: https://github.com/thieu1995/mafese/issues
-* Notable changes log: https://github.com/thieu1995/mafese/blob/master/ChangeLog.md
-* Examples with different meapy version: https://github.com/thieu1995/mafese/blob/master/examples.md
+* Changelog: https://github.com/thieu1995/mafese/blob/main/ChangeLog.md
+* Examples: https://github.com/thieu1995/mafese/tree/main/examples
 
 * This project also related to our another projects which are "optimization" and "machine learning", check it here:
     * https://github.com/thieu1995/mealpy
@@ -63,16 +63,16 @@ Important links
 Some support websites
 =====================
 
-1. https://neptune.ai/blog/feature-selection-methods
-2. https://www.blog.trainindata.com/feature-selection-machine-learning-with-python/
+1. https://scikit-learn.org/stable/modules/feature_selection.html
+2. https://blog.trainindata.com/feature-selection-with-filter-methods/
 3. https://github.com/LBBSoft/FeatureSelect
-4. https://bmcbioinformatics.biomedcentral.com/articles/10.1186/s12859-019-2754-0
+4. https://pubmed.ncbi.nlm.nih.gov/30943889/
 5. https://github.com/scikit-learn-contrib/boruta_py
 6. https://elki-project.github.io/
 7. https://sci2s.ugr.es/keel/index.php
 8. https://archive.ics.uci.edu/datasets
 9. https://python-charts.com/distribution/box-plot-plotly/
-10. https://plotly.com/python/box-plots/?_ga=2.50659434.2126348639.1688086416-114197406.1688086416#box-plot-styling-mean--standard-deviation
+10. https://plotly.com/python/box-plots/#box-plot-styling-mean--standard-deviation
 
 
 

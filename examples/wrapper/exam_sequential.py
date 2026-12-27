@@ -57,7 +57,8 @@ def get_sequential_from_mafese(data_type, estimator, X, y):
     print(feat_selector.selected_feature_indexes)
 
     ## Set up evaluating method
-    results = feat_selector.evaluate(estimator="svm", data=data, metrics=["AS", "PS", "RS"])
+    metrics = ["AS", "PS", "RS"] if data_type == "classification" else ["RMSE", "MSE", "MAPE"]
+    results = feat_selector.evaluate(estimator="svm", data=data, metrics=metrics)
     print(results)
 
 

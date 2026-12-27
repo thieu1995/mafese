@@ -175,7 +175,7 @@ class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
 
 
 class SinhArcSinhScaler(BaseEstimator, TransformerMixin):
-    # https://stats.stackexchange.com/questions/43482/transformation-to-increase-kurtosis-and-skewness-of-normal-r-v
+    # Jones and Pewsey, Sinh-arcsinh distributions (2009). https://doi.org/10.1093/biomet/asp053
     def __init__(self, epsilon=0.1, delta=1.0):
         self.epsilon = epsilon
         self.delta = delta

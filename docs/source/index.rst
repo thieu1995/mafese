@@ -6,11 +6,11 @@
 Welcome to MAFESE's documentation!
 ==================================
 
-.. image:: https://img.shields.io/badge/release-1.0.0-yellow.svg
+.. image:: https://img.shields.io/github/v/release/thieu1995/mafese
    :target: https://github.com/thieu1995/mafese/releases
 
-.. image:: https://img.shields.io/pypi/wheel/gensim.svg
-   :target: https://pypi.python.org/pypi/mafese
+.. image:: https://img.shields.io/pypi/wheel/mafese.svg
+   :target: https://pypi.org/project/mafese/
 
 .. image:: https://badge.fury.io/py/mafese.svg
    :target: https://badge.fury.io/py/mafese
@@ -22,12 +22,12 @@ Welcome to MAFESE's documentation!
    :target: https://img.shields.io/pypi/dm/mafese.svg
 
 .. image:: https://static.pepy.tech/badge/mafese
-   :target: https://pepy.tech/project/mafese
+   :target: https://pepy.tech/projects/mafese
 
 .. image:: https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg
    :target: https://github.com/thieu1995/mafese/actions/workflows/test.yml
 
-.. image:: https://readthedocs.org/projects/mafese/badge/?version=latest
+.. image:: https://app.readthedocs.org/projects/mafese/badge/?version=latest
    :target: https://mafese.readthedocs.io/en/latest/?badge=latest
 
 .. image:: https://img.shields.io/badge/Chat-on%20Telegram-blue
@@ -45,15 +45,15 @@ using meta-heuristic algorithms.
 
 * **Free software:** GNU General Public License (GPL) V3 license
 * **Total Wrapper-based (Metaheuristic Algorithms)**: > 200 methods
-* **Total Filter-based (Statistical-based)**: > 15 methods
+* **Filter methods:** ANOVA, mutual information, correlation and Relief variants
 * **Total Embedded-based (Tree and Lasso)**: > 10 methods
 * **Total Unsupervised-based**: >= 4 methods
-* **Total datasets**: >= 30 (47 classifications and 7 regressions)
+* **Total datasets:** 54 (47 classification and 7 regression)
 * **Total performance metrics**: >= 61 (45 regressions and 16 classifications)
 * **Total objective functions (as fitness functions)**: >= 61 (45 regressions and 16 classifications)
 * **Documentation:** https://mafese.readthedocs.io/en/latest/
-* **Python versions:** >= 3.8.x
-* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy, permetrics, plotly, kaleido
+* **Python versions:** 3.8 and newer, tested through 3.14
+* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy >= 3.1.0, permetrics, plotly, kaleido
 
 
 Features

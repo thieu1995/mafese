@@ -8,15 +8,15 @@ from mafese import get_dataset, MultiMhaSelector
 
 if __name__ == "__main__":
 
-    data = get_dataset("Arrhythmia")
-    data.split_train_test(test_size=0.2)
+    data = get_dataset("Iris")
+    data.split_train_test(test_size=0.2, stratify=data.y)
 
     list_optimizers = ("OriginalWOA", "OriginalGWO", "OriginalTLO", "OriginalGSKA")
     list_paras = [
-        {"name": "WOA", "epoch": 20, "pop_size": 30},
-        {"name": "GWO", "epoch": 20, "pop_size": 30},
-        {"name": "TLO", "epoch": 20, "pop_size": 30},
-        {"name": "GSKA", "epoch": 20, "pop_size": 30}
+        {"name": "WOA", "epoch": 5, "pop_size": 10},
+        {"name": "GWO", "epoch": 5, "pop_size": 10},
+        {"name": "TLO", "epoch": 5, "pop_size": 10},
+        {"name": "GSKA", "epoch": 5, "pop_size": 10, "kg": 2}
     ]
 
     feat_selector = MultiMhaSelector(problem="classification", obj_name="AS",
@@ -29,6 +29,6 @@ if __name__ == "__main__":
     feat_selector.export_boxplot_figures()
     feat_selector.export_convergence_figures()
 
-    print(feat_selector.transform(data.X_train, trial=2, model="OriginalGSKA"))
+    print(feat_selector.transform(data.X_test, trial=2, model="OriginalGSKA").shape)
 
     feat_selector.evaluate(estimator="knn", data=data, metrics=["AS", "PS", "RS"], save_path="history", verbose=True)

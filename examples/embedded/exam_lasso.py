@@ -63,7 +63,8 @@ def get_lasso_from_mafese(data_type, X, y):
     print(feat_selector.selected_feature_indexes)
 
     ## Set up evaluating methods
-    results = feat_selector.evaluate(estimator="svm", data=data, metrics=["RMSE", "MSE", "MAPE"])
+    metrics = ["AS", "PS", "RS"] if data_type == "classification" else ["RMSE", "MSE", "MAPE"]
+    results = feat_selector.evaluate(estimator="svm", data=data, metrics=metrics)
     print(results)
 
 
