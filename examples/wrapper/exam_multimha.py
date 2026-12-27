@@ -26,6 +26,7 @@ if __name__ == "__main__":
     feat_selector.fit(data.X_train, data.y_train, test_size=0.2, n_trials=2, n_jobs=2,
                       fit_weights=(0.9, 0.1), transfer_func="vstf_01",
                       save_path="history", save_results=True, fs_problem=None)
+    print(feat_selector.trial_results_)
     feat_selector.export_boxplot_figures()
     feat_selector.export_convergence_figures()
 

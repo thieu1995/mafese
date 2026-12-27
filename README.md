@@ -151,6 +151,12 @@ multi = MultiMhaSelector(
 
 For more usage examples, see the [examples directory](https://github.com/thieu1995/mafese/tree/main/examples).
 
+Set `seed` on `MhaSelector` or `MultiMhaSelector` to reproduce the optimizer,
+validation split and estimator's unset random states. With `seed=None`, reuse
+`selector.seed_` to replay a run. With `MultiMhaSelector`, `n_jobs` controls
+parallel trials and `mode` controls how each optimizer evaluates its population.
+See the [reproducibility guide](docs/source/pages/reproducibility.rst).
+
 Use `FilterSelector(method="GUMBEL", n_features=2)` to rank features by
 positive upper-tail association with a binary target. [Gumbel copula study (2026)](https://pmc.ncbi.nlm.nih.gov/articles/PMC13077058/)
 

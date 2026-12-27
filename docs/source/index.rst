@@ -78,6 +78,7 @@ Features
    :caption: Quick Start:
 
    pages/quick_start.rst
+   pages/reproducibility.rst
 
 .. toctree::
    :maxdepth: 2
