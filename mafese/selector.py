@@ -122,6 +122,19 @@ class Selector(ABC):
         self.fit(X, y, **fit_params)
         return self.transform(X)
 
+    def _evaluation_estimator(self, estimator, estimator_paras):
+        if estimator is None:
+            estimator = self.estimator
+            estimator_paras = getattr(self, "estimator_paras", None)
+            if estimator is None:
+                raise ValueError("You need to set estimator to evaluate the data.")
+        if isinstance(estimator, str):
+            name = validator.check_str("estimator", estimator, self.SUPPORTED_ESTIMATORS)
+            return get_general_estimator(self.problem, name, estimator_paras)
+        if callable(getattr(estimator, "fit", None)) and callable(getattr(estimator, "predict", None)):
+            return estimator
+        raise NotImplementedError("Your estimator needs to implement 'fit' and 'predict'.")
+
     def evaluate(self, estimator=None, estimator_paras=None, data=None, metrics=None):
         """
         Evaluate the new dataset. We will re-train the estimator with training set
@@ -157,17 +170,7 @@ class Selector(ABC):
             The metrics for both training and testing set.
         """
 
-        if estimator is None:
-            if self.estimator is None:
-                raise ValueError("You need to set estimator to evaluate the data.")
-            est_ = self.estimator
-        elif type(estimator) is str:
-            estimator_name = validator.check_str("estimator", estimator, self.SUPPORTED_ESTIMATORS)
-            est_ = get_general_estimator(self.problem, estimator_name, estimator_paras)
-        elif (hasattr(estimator, 'fit') and hasattr(estimator, 'predict')) and (callable(estimator.fit) and callable(estimator.predict)):
-            est_ = estimator
-        else:
-            raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
+        est_ = self._evaluation_estimator(estimator, estimator_paras)
         if (metrics is None) or (type(metrics) not in (tuple, list)):
             raise ValueError("You need to pass a tuple/list of performance metrics. See the supported metrics at https://github.com/thieu1995/permetrics")
         if isinstance(data, Data):

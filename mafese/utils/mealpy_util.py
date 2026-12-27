@@ -11,6 +11,11 @@ from sklearn.base import clone
 from mafese.utils.evaluator import classification_evaluator
 
 
+def _decode_feature_mask(problem, solution):
+    # Mealpy returns a scalar when a bound contains a single variable.
+    return np.atleast_1d(problem.decode_solution(solution)["my_var"])
+
+
 class FeatureSelectionProblem(Problem):
     """
     A class to define a feature selection optimization problem.
@@ -59,7 +64,7 @@ class FeatureSelectionProblem(Problem):
         list
             A list containing the fitness value, objective value, and number of selected features.
         """
-        cols = np.flatnonzero(self.decode_solution(solution)["my_var"])
+        cols = np.flatnonzero(_decode_feature_mask(self, solution))
         # Concurrent objective evaluations each need an independent fitted estimator.
         estimator = clone(self.estimator, safe=False)
         estimator.fit(self.data.X_train[:, cols], self.data.y_train)
