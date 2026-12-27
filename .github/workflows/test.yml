@@ -34,7 +34,7 @@ jobs:
         run: python -m pip install '.[dev]'
 
       - name: Run tests
-        run: python -m pytest --junitxml=junit/pytest-results.xml --cov=mafese --cov-report=xml tests/
+        run: python -m pytest --doctest-modules --junitxml=junit/pytest-results.xml --cov=mafese --cov-report=xml mafese/ tests/
 
       - name: Lint tests
         run: python -m flake8 tests/
@@ -61,4 +61,7 @@ jobs:
       - name: Install package and documentation dependencies
         run: python -m pip install . -r docs/requirements.txt
       - name: Build documentation
-        run: python -m sphinx -W -b html docs/source docs/build/html
+        run: |
+          python -m sphinx -M html docs/source docs/build -W
+          python -m sphinx -M latex docs/source docs/build -W
+          python -m sphinx -M epub docs/source docs/build -W

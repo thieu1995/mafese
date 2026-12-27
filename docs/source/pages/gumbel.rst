@@ -5,7 +5,7 @@ Gumbel copula upper-tail selection
 
 ``FilterSelector(method="GUMBEL")`` implements Algorithm 1 from
 `A copula based supervised filter for feature selection in machine learning
-driven diabetes risk prediction (2026) <https://doi.org/10.1038/s41598-026-41874-9>`_.
+driven diabetes risk prediction (2026) <https://pmc.ncbi.nlm.nih.gov/articles/PMC13077058/>`_.
 
 The selector computes Kendall's tau for each numerical feature against the
 binary target. A positive tau gives the score :math:`2 - 2^{1 - \tau}`.

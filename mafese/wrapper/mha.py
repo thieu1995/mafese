@@ -144,35 +144,20 @@ class MhaSelector(_MetaheuristicSelector):
     termination : dict or None, default = None
         The termination dictionary or an instance of Termination class. It is for Optimizer belongs to Mealpy library.
 
-    verbose : int, default = True
-        Controls verbosity of output.
+    verbose : bool, default=True
+        Use detailed console logs when true or Mealpy's progress bar when false.
 
     seed : int or None
         Random seed for reproducibility.
 
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the MhaSelector FS method
-
-    >>> import pandas as pd
-    >>> from mafese.wrapper.mha import MhaSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> selector = MhaSelector(problem="classification", obj_name="AS", estimator="rf", optimizer="BaseGA")
-    >>> # find all relevant features - 5 features should be selected
-    >>> selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = selector.transform(X)
+    >>> from mafese import MhaSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = MhaSelector(optimizer_paras={"epoch": 2, "pop_size": 8}, seed=42, verbose=False)
+    >>> selected = selector.fit_transform(data.X, data.y)
+    >>> selected.shape[1] == selector.get_best_information()["n_columns"]
+    True
     """
 
     def __init__(self, problem="classification", obj_name=None,
@@ -264,16 +249,19 @@ class MultiMhaSelector(_MetaheuristicSelector):
     seed : int or None
         Random seed for reproducibility.
 
-    verbose : bool
-        Controls verbosity of output.
+    verbose : bool, default=True
+        Use detailed console logs when true or Mealpy's progress bar when false.
 
     Examples
     --------
-    >>> from mafese.wrapper.mha import MultiMhaSelector
-    >>> selector = MultiMhaSelector(problem="classification", obj_name="AS",
-    >>>                              estimator="knn", list_optimizers=["BaseGA", "OriginalWOA"])
-    >>> selector.fit(X, y, n_trials=3, n_jobs=2)
-    >>> X_selected = selector.transform(X, trial=1, model="BaseGA")
+    >>> from mafese import MultiMhaSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = MultiMhaSelector(list_optimizers=["BaseGA", "OriginalWOA"],
+    ...                             list_optimizer_paras=[{"epoch": 2, "pop_size": 8}] * 2,
+    ...                             seed=42, verbose=False)
+    >>> _ = selector.fit(data.X, data.y, n_trials=1, save_results=False)
+    >>> sorted(selector.transform(data.X, all_models=True)["trial1"])
+    ['BaseGA', 'OriginalWOA']
     """
     def __init__(self, problem="classification", obj_name=None, estimator="knn", estimator_paras=None,
                  list_optimizers=("BaseGA",), list_optimizer_paras=None,

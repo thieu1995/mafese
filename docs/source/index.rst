@@ -6,39 +6,40 @@
 Welcome to MAFESE's documentation!
 ==================================
 
-.. image:: https://img.shields.io/github/v/release/thieu1995/mafese
-   :target: https://github.com/thieu1995/mafese/releases
+.. only:: builder_html or builder_dirhtml or builder_singlehtml
 
-.. image:: https://img.shields.io/pypi/wheel/mafese.svg
-   :target: https://pypi.org/project/mafese/
+   .. image:: https://img.shields.io/github/v/release/thieu1995/mafese
+      :target: https://github.com/thieu1995/mafese/releases
 
-.. image:: https://badge.fury.io/py/mafese.svg
-   :target: https://badge.fury.io/py/mafese
+   .. image:: https://img.shields.io/pypi/wheel/mafese.svg
+      :target: https://pypi.org/project/mafese/
 
-.. image:: https://img.shields.io/pypi/pyversions/mafese.svg
-   :target: https://www.python.org/
+   .. image:: https://badge.fury.io/py/mafese.svg
+      :target: https://badge.fury.io/py/mafese
 
-.. image:: https://img.shields.io/pypi/dm/mafese.svg
-   :target: https://img.shields.io/pypi/dm/mafese.svg
+   .. image:: https://img.shields.io/pypi/pyversions/mafese.svg
+      :target: https://www.python.org/
 
-.. image:: https://static.pepy.tech/badge/mafese
-   :target: https://pepy.tech/projects/mafese
+   .. image:: https://img.shields.io/pypi/dm/mafese.svg
+      :target: https://img.shields.io/pypi/dm/mafese.svg
 
-.. image:: https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg
-   :target: https://github.com/thieu1995/mafese/actions/workflows/test.yml
+   .. image:: https://static.pepy.tech/badge/mafese
+      :target: https://pepy.tech/projects/mafese
 
-.. image:: https://app.readthedocs.org/projects/mafese/badge/?version=latest
-   :target: https://mafese.readthedocs.io/en/latest/?badge=latest
+   .. image:: https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg
+      :target: https://github.com/thieu1995/mafese/actions/workflows/test.yml
 
-.. image:: https://img.shields.io/badge/Chat-on%20Telegram-blue
-   :target: https://t.me/+fRVCJGuGJg1mNDg1
+   .. image:: https://app.readthedocs.org/projects/mafese/badge/?version=latest
+      :target: https://mafese.readthedocs.io/en/latest/?badge=latest
 
-.. image:: https://img.shields.io/badge/DOI-10.1016%2Fj.future.2024.06.006-blue
-   :target: https://doi.org/10.1016/j.future.2024.06.006
+   .. image:: https://img.shields.io/badge/Chat-on%20Telegram-blue
+      :target: https://t.me/+fRVCJGuGJg1mNDg1
 
-.. image:: https://img.shields.io/badge/License-GPLv3-blue.svg
-   :target: https://www.gnu.org/licenses/gpl-3.0
+   .. image:: https://img.shields.io/badge/DOI-10.1016%2Fj.future.2024.06.006-blue
+      :target: https://doi.org/10.1016/j.future.2024.06.006
 
+   .. image:: https://img.shields.io/badge/License-GPLv3-blue.svg
+      :target: https://www.gnu.org/licenses/gpl-3.0
 
 MAFESE (Metaheuristic Algorithms for FEature SElection) is the largest python library focused on feature selection
 using meta-heuristic algorithms.

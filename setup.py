@@ -58,7 +58,7 @@ setuptools.setup(
         'Forum': 'https://t.me/+fRVCJGuGJg1mNDg1',
     },
     packages=setuptools.find_packages(exclude=['tests*', 'examples*']),
-    include_package_data=True,
+    package_data={"mafese": ["data/cls/*.csv", "data/reg/*.csv"]},
     license="GPLv3",
     classifiers=[
         "Development Status :: 5 - Production/Stable",

@@ -1,4 +1,17 @@
 
+# Version 1.1.0 (unreleased)
+
++ Support Python 3.8 and newer, with CI on 3.8 through 3.14. Require Mealpy 3.1.0 or a later 3.x release.
++ Add the Gumbel upper-tail filter for binary classification and Geometry-Supported Residual Feature Selection (GSR-FS) for unlabelled data.
++ Fix feature masks after `fit_transform()`, forward sequential selection parameters to scikit-learn, and use Random Forest as the default recursive estimator.
++ Rank signed correlations by magnitude, round feature fractions up, and correct the Relief, Relief-F, and VLS-Relief-F scores.
++ Handle singular variance-inflation calculations and signed values in the dispersion ratio and Yeo-Johnson transform.
++ Make `get_dataset()` report unknown names with `ValueError`. Respect `inplace=False` when splitting data.
++ Fix Mealpy objective evaluation in threads, multi-optimizer results and plot exports. With `save_results=False`, fitting writes no CSV files.
++ Update examples, notebooks, documentation links, package builds and GitHub Actions.
+
+---------------------------------------------------------------------
+
 # Version 1.0.0
 
 + Update requirements `mealpy` from `2.5.4` to `3.0.2` and `permetrics` from `1.4.2` to `2.0.0`
