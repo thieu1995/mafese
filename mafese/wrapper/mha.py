@@ -22,9 +22,6 @@ from mafese.utils.evaluator import get_metrics, get_all_regression_metrics, get_
 from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 import plotly.express as px
-import plotly.io as pio
-
-pio.kaleido.scope.mathjax = None
 
 
 class MhaSelector(Selector):
@@ -254,9 +251,6 @@ class MultiMhaSelector(Selector):
 
     Attributes
     ----------
-    SUPPORT : dict
-        A dictionary containing supported estimators, transfer functions, objectives, and optimizers.
-
     obj_name : str or None
         The name of the objective metric for the problem. Defaults to "AS" for classification and "MSE" for regression.
 
@@ -286,35 +280,6 @@ class MultiMhaSelector(Selector):
 
     verbose : bool
         Controls verbosity of output.
-
-    Methods
-    -------
-    _set_estimator(estimator, paras)
-        Configures the estimator based on the input type.
-
-    _set_optimizers(list_optimizers, list_paras)
-        Configures the optimizers based on the input type.
-
-    _set_metric(metric_name, list_supported_metrics)
-        Validates and sets the objective metric.
-
-    fit(X, y, test_size, n_trials, n_jobs, fit_weights, transfer_func, save_path, save_results, fs_problem)
-        Fits the feature selection model to the data using multiple optimizers.
-
-    transform(X, trial, model, all_models)
-        Transforms the input data to include only selected features.
-
-    fit_transform(X, y, test_size, n_trials, n_jobs, fit_weights, transfer_func, save_path, save_results, fs_problem)
-        Fits the model and transforms the input data.
-
-    evaluate(estimator, estimator_paras, data, metrics, save_path, verbose)
-        Evaluates the selected features using the specified estimator and metrics.
-
-    export_boxplot_figures(xlabel, ylabel, title, show_legend, show_mean_only, exts)
-        Exports boxplot figures comparing models.
-
-    export_convergence_figures(xlabel, ylabel, title, exts)
-        Exports convergence figures for each trial.
 
     Examples
     --------

@@ -4,60 +4,60 @@ on:
   release:
     types: [published]
 
-env:
-  PROJECT_NAME: mafese
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: 3.11
+          python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Build and verify distributions
         run: |
-          pip install -r requirements.txt
-          pip install --upgrade setuptools wheel twine
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
 
-      - name: Build package
-        run: |
-          python setup.py sdist bdist_wheel
-
-      - name: Upload dist as artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload distributions
+        uses: actions/upload-artifact@v7
         with:
           name: dist-package
           path: dist
+          if-no-files-found: error
 
-  publish:
-    runs-on: ubuntu-latest
+  publish-test:
+    runs-on: ubuntu-24.04
     needs: build
     permissions:
       id-token: write
-      contents: read
     steps:
-      - name: Download dist artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist-package
           path: dist
 
-      - name: Publish to Test PyPI
+      - name: Publish to TestPyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository-url: https://test.pypi.org/legacy/
           skip-existing: true
-          attestations: true
 
-      - name: Clean existing attestations
-        run: rm -f dist/*.intoto.jsonl
+  publish:
+    runs-on: ubuntu-24.04
+    needs: [build, publish-test]
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-package
+          path: dist
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
-          attestations: true

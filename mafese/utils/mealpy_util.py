@@ -29,10 +29,6 @@ class FeatureSelectionProblem(Problem):
     fit_sign : int
         Sign to determine the direction of optimization (e.g., 1 for maximization, -1 for minimization).
 
-    Methods
-    -------
-    obj_func(solution)
-        Computes the fitness, objective value, and number of selected features for a given solution.
     """
     def __init__(self, bounds=None, minmax=None, data=None, estimator=None, metric_class=None,
                  obj_name=None, obj_paras=None, fit_weights=(0.9, 0.1), fit_sign=None, **kwargs):

@@ -142,5 +142,5 @@ class UnsupervisedSelector(Selector):
         if len(idx) == 0:
             print(f"N selected features set: {self.n_features}, threshold: {self.threshold}, supported values: {self.support_values}")
         self.selected_feature_indexes = np.sort(idx)
-        self.selected_feature_masks = np.in1d(np.arange(len(res)), idx)
+        self.selected_feature_masks = np.isin(np.arange(len(res)), idx)
         self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)

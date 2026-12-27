@@ -52,7 +52,7 @@ class SequentialSelector(Selector):
         `tol` is enabled only when `n_features` is `"auto"`.
 
     scoring : str or callable, default=None
-        A single str (see :ref:`scoring_parameter`) or a callable to evaluate the predictions on the test set.
+        A scikit-learn scorer name or a callable to evaluate the predictions on the test set.
         NOTE that when using a custom scorer, it should return a single value. If None, the estimator's score method is used.
 
     cv : int, cross-validation generator or an iterable, default=None
@@ -60,7 +60,7 @@ class SequentialSelector(Selector):
 
         - None, to use the default 5-fold cross validation,
         - integer, to specify the number of folds in a `(Stratified)KFold`,
-        - :term:`CV splitter`,
+        - a cross-validation splitter,
         - An iterable yielding (train, test) splits as arrays of indices.
 
         For integer/None inputs, if the estimator is a classifier and ``y`` is either binary or multiclass,

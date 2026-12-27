@@ -54,7 +54,7 @@ setuptools.setup(
         'Documentation': 'https://mafese.readthedocs.io/',
         'Source Code': 'https://github.com/thieu1995/mafese',
         'Bug Tracker': 'https://github.com/thieu1995/mafese/issues',
-        'Change Log': 'https://github.com/thieu1995/mafese/blob/master/ChangeLog.md',
+        'Change Log': 'https://github.com/thieu1995/mafese/blob/main/ChangeLog.md',
         'Forum': 'https://t.me/+fRVCJGuGJg1mNDg1',
     },
     packages=setuptools.find_packages(exclude=['tests*', 'examples*']),
@@ -74,6 +74,8 @@ setuptools.setup(
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "Topic :: System :: Benchmark",
         "Topic :: Scientific/Engineering",
         "Topic :: Scientific/Engineering :: Mathematics",
@@ -88,7 +90,7 @@ setuptools.setup(
     ],
     install_requires=REQUIREMENTS,
     extras_require={
-        "dev": ["pytest>=7.0", "pytest-cov==4.0.0", "flake8>=4.0.1"],
+        "dev": ["pytest>=7.0", "pytest-cov>=5", "flake8>=4.0.1"],
     },
     python_requires='>=3.8',
 )
