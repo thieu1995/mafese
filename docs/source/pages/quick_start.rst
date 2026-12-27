@@ -2,16 +2,16 @@
 Installation
 ============
 
-* Install the `current PyPI release <https://pypi.python.org/pypi/mafese />`_::
+* Install the `current PyPI release <https://pypi.org/project/mafese/>`_::
 
-   $ pip install mafese==1.0.0
+   $ python -m pip install mafese
 
 
 * Install directly from source code::
 
    $ git clone https://github.com/thieu1995/mafese.git
    $ cd mafese
-   $ python setup.py install
+   $ python -m pip install .
 
 * In case, you want to install the development version from Github::
 
@@ -23,6 +23,9 @@ After installation, you can import MAFESE as any other Python module::
    $ python
    >>> import mafese
    >>> mafese.__version__
+
+For static image export with Kaleido 1.x, install Chrome or Chromium. See the
+`Plotly static image export guide <https://plotly.com/python/static-image-export/>`_.
 
 
 ===============
@@ -76,11 +79,7 @@ First, you need to load your dataset, or you can load own available datasets::
 	# Load available dataset from MAFESE
 	from mafese import get_dataset
 
-	# Try unknown data
-	get_dataset("unknown")
-	# Enter: 1
-
-	data = get_dataset("Arrhythmia")
+	data = get_dataset("Iris")
 
 
 Load your own dataset if you want::
@@ -90,14 +89,14 @@ Load your own dataset if you want::
 
 	# load X and y
 	# NOTE mafese accepts numpy arrays only, hence the .values attribute
-	dataset = pd.read_csv('examples/dataset.csv', index_col=0).values
+	dataset = pd.read_csv('data.csv', index_col=0).values
 	X, y = dataset[:, 0:-1], dataset[:, -1]
 	data = Data(X, y)
 
 
 Next, split dataset into train and test set::
 
-	data.split_train_test(test_size=0.2, inplace=True)
+	data.split_train_test(test_size=0.2, stratify=data.y)
 	print(data.X_train[:2].shape)
 	print(data.y_train[:2].shape)
 
@@ -115,9 +114,9 @@ Next, how to use Recursive wrapper-based method::
 	from mafese.wrapper.recursive import RecursiveSelector
 
 	# define mafese feature selection method
-	feat_selector = RecursiveSelector(problem="classification", estimator="rf", n_features=5)
+	feat_selector = RecursiveSelector(problem="classification", estimator="rf", n_features=2)
 
-	# find all relevant features - 5 features should be selected
+	# find all relevant features - 2 features should be selected
 	feat_selector.fit(data.X_train, data.y_train)
 
 	# check selected features - True (or 1) is selected, False (or 0) is not selected
@@ -139,7 +138,7 @@ Or, how to use Sequential (backward or forward) wrapper-based method::
 	# define mafese feature selection method
 	feat_selector = SequentialSelector(problem="classification", estimator="knn", n_features=3, direction="forward")
 
-	# find all relevant features - 5 features should be selected
+	# find all relevant features - 3 features should be selected
 	feat_selector.fit(data.X_train, data.y_train)
 
 	# check selected features - True (or 1) is selected, False (or 0) is not selected
@@ -159,9 +158,9 @@ Or, how to use Filter-based feature selection with different correlation methods
 	from mafese.filter import FilterSelector
 
 	# define mafese feature selection method
-	feat_selector = FilterSelector(problem='classification', method='SPEARMAN', n_features=5)
+	feat_selector = FilterSelector(problem='classification', method='SPEARMAN', n_features=2)
 
-	# find all relevant features - 5 features should be selected
+	# find all relevant features - 2 features should be selected
 	feat_selector.fit(data.X_train, data.y_train)
 
 	# check selected features - True (or 1) is selected, False (or 0) is not selected
@@ -181,7 +180,6 @@ Or, use Metaheuristic-based feature selection with different metaheuristic algor
 
 	from mafese.wrapper.mha import MhaSelector
 	from mafese import get_dataset
-	from mafese import evaluator
 	from sklearn.svm import SVC
 
 	data = get_dataset("Arrhythmia")
@@ -191,7 +189,7 @@ Or, use Metaheuristic-based feature selection with different metaheuristic algor
 	# define mafese feature selection method
 	feat_selector = MhaSelector(problem="classification",obj_name="AS",
                             estimator="knn", estimator_paras=None,
-                            optimizer="BaseGA", optimizer_paras=None,
+                            optimizer="BaseGA", optimizer_paras={"epoch": 5, "pop_size": 10},
                             mode='single', n_workers=None, termination=None, seed=None, verbose=True)
 
 	# find all relevant features
@@ -211,14 +209,12 @@ Or, use Metaheuristic-based feature selection with different metaheuristic algor
 	# Evaluate final dataset with different estimator with multiple performance metrics
 	results = feat_selector.evaluate(estimator=SVC(), data=data, metrics=["AS", "PS", "RS"])
 	print(results)
-	# {'AS_train': 0.77176, 'PS_train': 0.54177, 'RS_train': 0.6205, 'AS_test': 0.72636, 'PS_test': 0.34628, 'RS_test': 0.52747}
 
 
 Or, use Lasso-based feature selection with different estimator::
 
 	from mafese.embedded.lasso import LassoSelector
 	from mafese import get_dataset
-	from mafese import evaluator
 	from sklearn.svm import SVC
 
 
@@ -245,7 +241,6 @@ Or, use Lasso-based feature selection with different estimator::
 	# Evaluate final dataset with different estimator with multiple performance metrics
 	results = feat_selector.evaluate(estimator=SVC(), data=data, metrics=["AS", "PS", "RS"])
 	print(results)
-	# {'AS_train': 0.77176, 'PS_train': 0.54177, 'RS_train': 0.6205, 'AS_test': 0.72636, 'PS_test': 0.34628, 'RS_test': 0.52747}
 
 
 
@@ -253,7 +248,6 @@ Or, use Tree-based feature selection with different estimator::
 
 	from mafese.embedded.tree import TreeSelector
 	from mafese import get_dataset
-	from mafese import evaluator
 	from sklearn.svm import SVC
 
 
@@ -280,7 +274,6 @@ Or, use Tree-based feature selection with different estimator::
 	# Evaluate final dataset with different estimator with multiple performance metrics
 	results = feat_selector.evaluate(estimator=SVC(), data=data, metrics=["AS", "PS", "RS"])
 	print(results)
-	# {'AS_train': 0.77176, 'PS_train': 0.54177, 'RS_train': 0.6205, 'AS_test': 0.72636, 'PS_test': 0.34628, 'RS_test': 0.52747}
 
 
 

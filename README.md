@@ -7,14 +7,14 @@ alt="MAFESE"/>
 
 ---
 
-[![GitHub release](https://img.shields.io/badge/release-1.0.0-yellow.svg)](https://github.com/thieu1995/mafese/releases)
-[![Wheel](https://img.shields.io/pypi/wheel/gensim.svg)](https://pypi.python.org/pypi/mafese) 
+[![GitHub release](https://img.shields.io/github/v/release/thieu1995/mafese)](https://github.com/thieu1995/mafese/releases)
+[![Wheel](https://img.shields.io/pypi/wheel/mafese.svg)](https://pypi.org/project/mafese/)
 [![PyPI version](https://badge.fury.io/py/mafese.svg)](https://badge.fury.io/py/mafese)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/mafese.svg)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/mafese.svg)
-[![Downloads](https://static.pepy.tech/badge/mafese)](https://pepy.tech/project/mafese)
+[![Downloads](https://static.pepy.tech/badge/mafese)](https://pepy.tech/projects/mafese)
 [![Run Tests](https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg)](https://github.com/thieu1995/mafese/actions/workflows/test.yml)
-[![Documentation Status](https://readthedocs.org/projects/mafese/badge/?version=latest)](https://mafese.readthedocs.io/en/latest/?badge=latest)
+[![Documentation Status](https://app.readthedocs.org/projects/mafese/badge/?version=latest)](https://mafese.readthedocs.io/en/latest/?badge=latest)
 [![Chat](https://img.shields.io/badge/Chat-on%20Telegram-orange)](https://t.me/+fRVCJGuGJg1mNDg1)
 [![DOI](https://img.shields.io/badge/DOI-10.1016%2Fj.future.2024.06.006-blue)](https://doi.org/10.1016/j.future.2024.06.006)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-yellow.svg)](https://www.gnu.org/licenses/gpl-3.0)
@@ -32,15 +32,15 @@ Whether you're tackling classification or regression tasks, MAFESE helps automat
 
 * **🆓 Free software:** GNU General Public License (GPL) V3 license
 * **🔄 Total Wrapper-based (Metaheuristic Algorithms):** > 200 methods
-* **📊 Total Filter-based (Statistical-based):** > 15 methods
+* **📊 Filter methods:** ANOVA, mutual information, correlation and Relief variants
 * **🌳 Total Embedded-based (Tree and Lasso):** > 10 methods
-* **🔍 Total Unsupervised-based:** ≥ 4 methods
-* **📂 Built-in Datasets**: ≥ 30 datasets (47 classifications, 7 regressions) 
+* **🔍 Unsupervised methods:** variance, mean absolute deviation, dispersion ratio, VIF and GSR-FS
+* **📂 Built-in Datasets:** 54 (47 classification, 7 regression)
 * **📈 Total performance metrics:** ≥ 61 (45 regressions and 16 classifications)
 * **⚙️ Total objective functions (as fitness functions):** ≥ 61 (45 regressions and 16 classifications)
 * **📖 Documentation:** [https://mafese.readthedocs.io/en/latest/](https://mafese.readthedocs.io/en/latest/)
-* **🐍 Python versions:** ≥ 3.8.x
-* **📦 Dependencies:** `numpy`, `scipy`, `scikit-learn`, `pandas`, `mealpy`, `permetrics`, `plotly`, `kaleido`
+* **🐍 Python versions:** 3.8 and newer, tested through 3.14
+* **📦 Dependencies:** `numpy`, `scipy`, `scikit-learn`, `pandas`, `mealpy>=3.1.0`, `permetrics`, `plotly`, `kaleido`
 
 
 ## 🎯 Goals
@@ -105,134 +105,67 @@ $ python
 
 ## 🚀 Quick Start
 
-### 1. Load Dataset
-
-Use a built-in dataset:
+Select two features from the training split, then apply the same selection to the test split.
 
 ```python
-from mafese import get_dataset
-data = get_dataset("Arrhythmia")
+from mafese import FilterSelector, get_dataset
+
+data = get_dataset("Iris")
+data.split_train_test(test_size=0.2, stratify=data.y)
+
+selector = FilterSelector(method="ANOVA", n_features=2)
+X_train = selector.fit_transform(data.X_train, data.y_train)
+X_test = selector.transform(data.X_test)
+
+print(selector.selected_feature_indexes)
+print(X_train.shape, X_test.shape)
+print(selector.evaluate(estimator="svm", data=data, metrics=["AS", "PS", "RS"]))
 ```
 
-Or load your own:
+To use your own data, replace the dataset call with `Data(X, y)`, where each row of
+`X` is an observation and `y` holds the corresponding targets. Fit any preprocessing
+on the training split and apply it to the test split.
+
+The selectors below share the same training inputs. `UnsupervisedSelector` uses
+only the feature matrix. `MultiMhaSelector` can return every optimizer and trial
+with `transform(X, all_models=True)`.
 
 ```python
-import pandas as pd
-from mafese import Data
+from mafese import (
+    LassoSelector, MhaSelector, MultiMhaSelector, RecursiveSelector,
+    SequentialSelector, TreeSelector, UnsupervisedSelector,
+)
 
-df = pd.read_csv('examples/dataset.csv', index_col=0).values
-X, y = df[:, :-1], df[:, -1]
-data = Data(X, y)
+unsupervised = UnsupervisedSelector(method="VAR", n_features=2)
+lasso = LassoSelector(estimator="lr")
+tree = TreeSelector(estimator="tree")
+sequential = SequentialSelector(estimator="knn", n_features=2)
+recursive = RecursiveSelector(estimator="rf", n_features=2)
+mha = MhaSelector(optimizer="BaseGA", optimizer_paras={"epoch": 5, "pop_size": 10}, seed=42)
+multi = MultiMhaSelector(
+    list_optimizers=("BaseGA", "OriginalWOA"),
+    list_optimizer_paras=[{"epoch": 5, "pop_size": 10}] * 2,
+    seed=42,
+)
 ```
 
-### 2. Next, prepare your dataset
+For more usage examples, see the [examples directory](https://github.com/thieu1995/mafese/tree/main/examples).
 
-#### Split Train/Test
+Set `seed` on `MhaSelector` or `MultiMhaSelector` to reproduce the optimizer,
+validation split and estimator's unset random states. With `seed=None`, reuse
+`selector.seed_` to replay a run. With `MultiMhaSelector`, `n_jobs` controls
+parallel trials and `mode` controls how each optimizer evaluates its population.
+See the [reproducibility guide](docs/source/pages/reproducibility.rst).
 
-```python
-data.split_train_test(test_size=0.2)
-print(data.X_train[:2].shape)
-print(data.y_train[:2].shape)
-```
+Use `FilterSelector(method="GUMBEL", n_features=2)` to rank features by
+positive upper-tail association with a binary target. [Gumbel copula study (2026)](https://pmc.ncbi.nlm.nih.gov/articles/PMC13077058/)
 
-#### Scale Features and Labels
+Use `UnsupervisedSelector(method="GSR-FS", n_features=2, random_state=42)`
+to select structurally distinct features from unlabelled data. Leave
+`n_features=None` to use the permutation cutoff. [GSR-FS study (2026)](https://doi.org/10.3390/a19110966)
 
-```python
-data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "minmax"))
-data.X_test = scaler_X.transform(data.X_test)
-
-data.y_train, scaler_y = data.encode_label(data.y_train)  # Classification only
-data.y_test = scaler_y.transform(data.y_test)
-```
-
-### 3. Select Feature Selection Method
-
-```python
-## First way, we recommended 
-from mafese import UnsupervisedSelector, FilterSelector, LassoSelector, TreeSelector
-from mafese import SequentialSelector, RecursiveSelector, MhaSelector, MultiMhaSelector
-
-## Second way
-from mafese.unsupervised import UnsupervisedSelector
-from mafese.filter import FilterSelector
-from mafese.embedded.lasso import LassoSelector
-from mafese.embedded.tree import TreeSelector
-from mafese.wrapper.sequential import SequentialSelector
-from mafese.wrapper.recursive import RecursiveSelector
-from mafese.wrapper.mha import MhaSelector, MultiMhaSelector
-```
-
-### 4. Next, create an instance of Selector class you want to use:
-
-```python
-feat_selector = UnsupervisedSelector(problem='classification', method='DR', n_features=5)
-
-feat_selector = FilterSelector(problem='classification', method='SPEARMAN', n_features=5)
-
-feat_selector = LassoSelector(problem="classification", estimator="lasso", estimator_paras={"alpha": 0.1})
-
-feat_selector = TreeSelector(problem="classification", estimator="tree")
-
-feat_selector = SequentialSelector(problem="classification", estimator="knn", n_features=3, direction="forward")
-
-feat_selector = RecursiveSelector(problem="classification", estimator="rf", n_features=5)
-
-feat_selector = MhaSelector(problem="classification",obj_name="AS",
-                            estimator="knn", estimator_paras=None,
-                            optimizer="BaseGA", optimizer_paras=None,
-                            mode='single', n_workers=None, termination=None, seed=None, verbose=True)
-
-feat_selector = MultiMhaSelector(problem="classification", obj_name="AS",
-                                 estimator="knn", estimator_paras=None,
-                                 list_optimizers=("OriginalWOA", "OriginalGWO", "OriginalTLO", "OriginalGSKA"), 
-                                 list_optimizer_paras=[{"epoch": 10, "pop_size": 30}, ]*4,
-                                 mode='single', n_workers=None, termination=None, seed=None, verbose=True)
-```
-
-### 5. Fit the model to X_train and y_train
-
-```python
-feat_selector.fit(data.X_train, data.y_train)
-```
-
-### 6. Get the information
-
-```python
-# check selected features - True (or 1) is selected, False (or 0) is not selected
-print(feat_selector.selected_feature_masks)
-print(feat_selector.selected_feature_solution)
-
-# check the index of selected features
-print(feat_selector.selected_feature_indexes)
-```
-
-### 7. Call transform() on the X that you want to filter it down to selected features
-
-```python
-X_train_selected = feat_selector.transform(data.X_train)
-X_test_selected = feat_selector.transform(data.X_test)
-```
-
-### 8.You can build your own evaluating method or use our method.
-
-If you use our method, don't transform the data.
-
-#### 8.1 You can use difference estimator than the one used in feature selection process 
-```python
-feat_selector.evaluate(estimator="svm", data=data, metrics=["AS", "PS", "RS"])
-
-## Here, we pass the data that was loaded above. So it contains both train and test set. So, the results will look 
-like this: 
-{'AS_train': 0.77176, 'PS_train': 0.54177, 'RS_train': 0.6205, 'AS_test': 0.72636, 'PS_test': 0.34628, 'RS_test': 0.52747}
-```
-
-#### 8.2 You can use the same estimator in feature selection process 
-```python
-X_test, y_test = data.X_test, data.y_test
-feat_selector.evaluate(estimator=None, data=data, metrics=["AS", "PS", "RS"])
-```
-
-For more usage examples please look at [examples](/examples) folder.
+Static image export with `MultiMhaSelector` uses Kaleido. With Kaleido 1.x,
+install Chrome or Chromium as described in the [Plotly export guide](https://plotly.com/python/static-image-export/).
 
 
 ## ❓ Troubleshooting
@@ -251,50 +184,15 @@ print(MhaSelector.SUPPORTED_CLASSIFICATION_METRICS)
 2. How do I know my Selector support which estimator? which methods?
 
 ```python
-print(feat_selector.SUPPORT) 
+print(selector.SUPPORT)
 ```
 Or you better read the document from: https://mafese.readthedocs.io/en/latest/
 
-3. I got this type of error. How to solve it?
+3. How do I split a classification dataset with small classes?
 
-```python
-raise ValueError("Existed at least one new label in y_pred.")
-ValueError: Existed at least one new label in y_pred.
-```
-
-> This occurs only when you are working on a classification problem with a small dataset that has many classes. For 
-  instance, the "Zoo" dataset contains only 101 samples, but it has 7 classes. If you split the dataset into a 
-  training and testing set with a ratio of around 80% - 20%, there is a chance that one or more classes may appear 
-  in the testing set but not in the training set. As a result, when you calculate the performance metrics, you may 
-  encounter this error. You cannot predict or assign new data to a new label because you have no knowledge about the 
-  new label. There are several solutions to this problem.
-
-
-+ 1st: Use the SMOTE method to address imbalanced data and ensure that all classes have the same number of samples.
-
-```python
-from imblearn.over_sampling import SMOTE
-import pandas as pd
-from mafese import Data
-
-dataset = pd.read_csv('examples/dataset.csv', index_col=0).values
-X, y = dataset[:, 0:-1], dataset[:, -1]
-
-X_new, y_new = SMOTE().fit_resample(X, y)
-data = Data(X_new, y_new)
-```
-
-+ 2nd: Use different random_state numbers in split_train_test() function.
-```python
-import pandas as pd 
-from mafese import Data 
-
-dataset = pd.read_csv('examples/dataset.csv', index_col=0).values
-X, y = dataset[:, 0:-1], dataset[:, -1]
-data = Data(X, y)
-data.split_train_test(test_size=0.2, random_state=10)   # Try different random_state value 
-```
-
+   Use `data.split_train_test(test_size=0.2, stratify=data.y)` when each class has
+   enough samples for both splits. If you resample the training data, do it after
+   splitting and leave the test data untouched.
 
 
 ## 📞 Community & Support
@@ -304,7 +202,7 @@ data.split_train_test(test_size=0.2, random_state=10)   # Try different random_s
 - 📖 [Official Docs](https://mafese.readthedocs.io/)
 - 💬 [Telegram Chat](https://t.me/+fRVCJGuGJg1mNDg1)
 - 🐛 [Report Issues](https://github.com/thieu1995/mafese/issues)
-- 🔄 [Changelog](https://github.com/thieu1995/mafese/blob/master/ChangeLog.md)
+- 🔄 [Changelog](https://github.com/thieu1995/mafese/blob/main/ChangeLog.md)
 
 
 ---

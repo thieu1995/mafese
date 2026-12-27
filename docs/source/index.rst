@@ -6,54 +6,55 @@
 Welcome to MAFESE's documentation!
 ==================================
 
-.. image:: https://img.shields.io/badge/release-1.0.0-yellow.svg
-   :target: https://github.com/thieu1995/mafese/releases
+.. only:: builder_html or builder_dirhtml or builder_singlehtml
 
-.. image:: https://img.shields.io/pypi/wheel/gensim.svg
-   :target: https://pypi.python.org/pypi/mafese
+   .. image:: https://img.shields.io/github/v/release/thieu1995/mafese
+      :target: https://github.com/thieu1995/mafese/releases
 
-.. image:: https://badge.fury.io/py/mafese.svg
-   :target: https://badge.fury.io/py/mafese
+   .. image:: https://img.shields.io/pypi/wheel/mafese.svg
+      :target: https://pypi.org/project/mafese/
 
-.. image:: https://img.shields.io/pypi/pyversions/mafese.svg
-   :target: https://www.python.org/
+   .. image:: https://badge.fury.io/py/mafese.svg
+      :target: https://badge.fury.io/py/mafese
 
-.. image:: https://img.shields.io/pypi/dm/mafese.svg
-   :target: https://img.shields.io/pypi/dm/mafese.svg
+   .. image:: https://img.shields.io/pypi/pyversions/mafese.svg
+      :target: https://www.python.org/
 
-.. image:: https://static.pepy.tech/badge/mafese
-   :target: https://pepy.tech/project/mafese
+   .. image:: https://img.shields.io/pypi/dm/mafese.svg
+      :target: https://img.shields.io/pypi/dm/mafese.svg
 
-.. image:: https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg
-   :target: https://github.com/thieu1995/mafese/actions/workflows/test.yml
+   .. image:: https://static.pepy.tech/badge/mafese
+      :target: https://pepy.tech/projects/mafese
 
-.. image:: https://readthedocs.org/projects/mafese/badge/?version=latest
-   :target: https://mafese.readthedocs.io/en/latest/?badge=latest
+   .. image:: https://github.com/thieu1995/mafese/actions/workflows/test.yml/badge.svg
+      :target: https://github.com/thieu1995/mafese/actions/workflows/test.yml
 
-.. image:: https://img.shields.io/badge/Chat-on%20Telegram-blue
-   :target: https://t.me/+fRVCJGuGJg1mNDg1
+   .. image:: https://app.readthedocs.org/projects/mafese/badge/?version=latest
+      :target: https://mafese.readthedocs.io/en/latest/?badge=latest
 
-.. image:: https://img.shields.io/badge/DOI-10.1016%2Fj.future.2024.06.006-blue
-   :target: https://doi.org/10.1016/j.future.2024.06.006
+   .. image:: https://img.shields.io/badge/Chat-on%20Telegram-blue
+      :target: https://t.me/+fRVCJGuGJg1mNDg1
 
-.. image:: https://img.shields.io/badge/License-GPLv3-blue.svg
-   :target: https://www.gnu.org/licenses/gpl-3.0
+   .. image:: https://img.shields.io/badge/DOI-10.1016%2Fj.future.2024.06.006-blue
+      :target: https://doi.org/10.1016/j.future.2024.06.006
 
+   .. image:: https://img.shields.io/badge/License-GPLv3-blue.svg
+      :target: https://www.gnu.org/licenses/gpl-3.0
 
 MAFESE (Metaheuristic Algorithms for FEature SElection) is the largest python library focused on feature selection
 using meta-heuristic algorithms.
 
 * **Free software:** GNU General Public License (GPL) V3 license
 * **Total Wrapper-based (Metaheuristic Algorithms)**: > 200 methods
-* **Total Filter-based (Statistical-based)**: > 15 methods
+* **Filter methods:** ANOVA, mutual information, correlation and Relief variants
 * **Total Embedded-based (Tree and Lasso)**: > 10 methods
-* **Total Unsupervised-based**: >= 4 methods
-* **Total datasets**: >= 30 (47 classifications and 7 regressions)
+* **Unsupervised methods:** variance, mean absolute deviation, dispersion ratio, VIF and GSR-FS
+* **Total datasets:** 54 (47 classification and 7 regression)
 * **Total performance metrics**: >= 61 (45 regressions and 16 classifications)
 * **Total objective functions (as fitness functions)**: >= 61 (45 regressions and 16 classifications)
 * **Documentation:** https://mafese.readthedocs.io/en/latest/
-* **Python versions:** >= 3.8.x
-* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy, permetrics, plotly, kaleido
+* **Python versions:** 3.8 and newer, tested through 3.14
+* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy >= 3.1.0, permetrics, plotly, kaleido
 
 
 Features
@@ -77,6 +78,14 @@ Features
    :caption: Quick Start:
 
    pages/quick_start.rst
+   pages/reproducibility.rst
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Published methods
+
+   pages/gumbel
+   pages/gsr
 
 .. toctree::
    :maxdepth: 4

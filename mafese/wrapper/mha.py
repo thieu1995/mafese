@@ -4,30 +4,123 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numbers
+from numbers import Integral
 import numpy as np
 import pandas as pd
 from copy import deepcopy
+from contextlib import nullcontext
 from pathlib import Path
 from functools import partial
-import os
 import concurrent.futures as parallel
 from mealpy import TransferBinaryVar, get_optimizer_by_class, get_all_optimizers, Optimizer
+from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
+from sklearn.utils.validation import check_X_y
 from mafese.selector import Selector
 from mafese.utils import validator
 from mafese.utils.estimator import get_general_estimator
-from mafese.utils.mealpy_util import FeatureSelectionProblem
+from mafese.utils.mealpy_util import FeatureSelectionProblem, _decode_feature_mask
 from mafese.utils.data_loader import Data
 from mafese.utils.evaluator import get_metrics, get_all_regression_metrics, get_all_classification_metrics
 from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 import plotly.express as px
-import plotly.io as pio
-
-pio.kaleido.scope.mathjax = None
 
 
-class MhaSelector(Selector):
+def _seeded_estimator(estimator, random_state):
+    estimator = clone(estimator, safe=False)
+    if callable(getattr(estimator, "get_params", None)) and callable(getattr(estimator, "set_params", None)):
+        states = {name: random_state for name, value in estimator.get_params(deep=True).items()
+                  if value is None and name.split("__")[-1] == "random_state"}
+        if states:
+            estimator.set_params(**states)
+    return estimator
+
+
+class _MetaheuristicSelector(Selector):
+    SUPPORT = {
+        "estimator": Selector.SUPPORTED_ESTIMATORS,
+        "transfer_func": TransferBinaryVar.SUPPORTED_TF_FUNCS,
+        "regression_objective": get_all_regression_metrics(),
+        "classification_objective": get_all_classification_metrics(),
+        "optimizer": list(get_all_optimizers(verbose=False)),
+    }
+
+    def _set_estimator(self, estimator, paras):
+        if isinstance(estimator, str):
+            name = validator.check_str("estimator", estimator, self.SUPPORT["estimator"])
+            return get_general_estimator(self.problem, name, paras)
+        if callable(getattr(estimator, "fit", None)) and callable(getattr(estimator, "predict", None)):
+            return estimator
+        raise NotImplementedError("Your estimator needs to implement 'fit' and 'predict'.")
+
+    @staticmethod
+    def _set_optimizer(optimizer, optimizer_paras):
+        parameters = dict(optimizer_paras) if isinstance(optimizer_paras, dict) else {}
+        if isinstance(optimizer, str):
+            optimizer_class = get_optimizer_by_class(optimizer)
+            if optimizer_class is None:
+                raise ValueError(f"Unknown Mealpy optimizer {optimizer!r}.")
+            return optimizer_class(**{"epoch": 100, "pop_size": 30, **parameters})
+        if isinstance(optimizer, Optimizer):
+            name = parameters.pop("name", None)
+            optimizer.set_parameters(parameters)
+            if name is not None:
+                optimizer.name = name
+            return optimizer
+        raise TypeError("optimizer must be a Mealpy optimizer name or instance.")
+
+    def _run_seed(self):
+        if self.seed is None:
+            return np.random.SeedSequence().entropy
+        if isinstance(self.seed, bool) or not isinstance(self.seed, Integral) or self.seed < 0:
+            raise ValueError("seed must be a non-negative integer or None.")
+        return int(self.seed)
+
+    def _evaluation_estimator(self, estimator, estimator_paras):
+        template = super()._evaluation_estimator(estimator, estimator_paras)
+        if not hasattr(self, "seed_"):
+            return template
+        estimator_seed = int(np.random.SeedSequence(self.seed_).generate_state(2)[1])
+        return _seeded_estimator(template, estimator_seed)
+
+    def _make_problem(self, X, y, test_size, fit_weights, transfer_func, fs_problem, seed):
+        objectives = self.SUPPORT[f"{self.problem}_objective"]
+        if self.problem == "classification":
+            average = "micro" if np.unique(y).size == 2 else "weighted"
+            self.obj_paras = {"average": average}
+            metric_class = ClassificationMetric
+            default_metric = "AS"
+        else:
+            self.obj_paras = {}
+            metric_class = RegressionMetric
+            default_metric = "MSE"
+        self.obj_name = default_metric if self.obj_name is None else validator.check_str("obj_name", self.obj_name, objectives)
+        minmax = objectives[self.obj_name]
+
+        split_seed, estimator_seed = map(int, np.random.SeedSequence(seed).generate_state(2))
+        if isinstance(fs_problem, FeatureSelectionProblem):
+            problem = deepcopy(fs_problem)
+            if problem.estimator is not None:
+                problem.estimator = _seeded_estimator(problem.estimator, estimator_seed)
+            return problem
+        factory = FeatureSelectionProblem if fs_problem is None else fs_problem
+        if not callable(factory):
+            raise TypeError("fs_problem must be a FeatureSelectionProblem or a callable that creates one.")
+        data = Data(X, y)
+        data.split_train_test(test_size=test_size, random_state=split_seed)
+        estimator = _seeded_estimator(self.estimator, estimator_seed)
+        name = "vstf_01" if callable(transfer_func) else transfer_func
+        bounds = TransferBinaryVar(n_vars=X.shape[1], tf_func=name, all_zeros=False, name="my_var")
+        if callable(transfer_func):
+            bounds.tf_func = transfer_func
+        return factory(bounds=bounds, minmax=minmax, data=data, estimator=estimator,
+                       metric_class=metric_class, obj_name=self.obj_name, obj_paras=self.obj_paras,
+                       fit_weights=fit_weights, fit_sign=-1 if minmax == "max" else 1,
+                       log_to="console" if self.verbose else "None")
+
+
+class MhaSelector(_MetaheuristicSelector):
     """
     Defines a MhaSelector class that hold all Metaheuristic-based Feature Selection methods for feature selection problems
 
@@ -66,7 +159,7 @@ class MhaSelector(Selector):
     optimizer_paras : None or dict of parameter, default=None
         The parameter for the `optimizer` object.
         If `None`, the default parameters of optimizer is used (defined in https://github.com/thieu1995/mealpy.)
-        If `dict` is passed, make sure it has at least `epoch` and `pop_size` parameters.
+        For a named optimizer, `epoch` defaults to 100 and `pop_size` defaults to 30.
 
     mode : str, default = 'single'
         The mode used in Optimizer belongs to Mealpy library. Parallel: 'process', 'thread'; Sequential: 'swarm', 'single'.
@@ -82,44 +175,22 @@ class MhaSelector(Selector):
     termination : dict or None, default = None
         The termination dictionary or an instance of Termination class. It is for Optimizer belongs to Mealpy library.
 
-    verbose : int, default = True
-        Controls verbosity of output.
+    verbose : bool, default=True
+        Use detailed console logs when true or Mealpy's progress bar when false.
 
     seed : int or None
-        Random seed for reproducibility.
+        Non-negative seed for Mealpy, the validation split and unset estimator
+        random states. With None, a new seed is drawn and recorded as ``seed_``.
 
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the MhaSelector FS method
-
-    >>> import pandas as pd
-    >>> from mafese.wrapper.mha import MhaSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> selector = MhaSelector(problem="classification", obj_name="AS", estimator="rf", optimizer="BaseGA")
-    >>> # find all relevant features - 5 features should be selected
-    >>> selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = selector.transform(X)
+    >>> from mafese import MhaSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = MhaSelector(optimizer_paras={"epoch": 2, "pop_size": 8}, seed=42, verbose=False)
+    >>> selected = selector.fit_transform(data.X, data.y)
+    >>> selected.shape[1] == selector.get_best_information()["n_columns"]
+    True
     """
-
-    SUPPORT = {
-        "estimator": ["knn", "svm", "rf", "adaboost", "xgb", "tree", "ann"],
-        "transfer_func": ["vstf_01", "vstf_02", "vstf_03", "vstf_04", "sstf_01", "sstf_02", "sstf_03", "sstf_04"],
-        "regression_objective": get_all_regression_metrics(),
-        "classification_objective": get_all_classification_metrics(),
-        "optimizer": list(get_all_optimizers(verbose=False).keys())
-    }
 
     def __init__(self, problem="classification", obj_name=None,
                  estimator="knn", estimator_paras=None,
@@ -138,38 +209,6 @@ class MhaSelector(Selector):
         self.seed = seed
         self.verbose = verbose
 
-    def _set_estimator(self, estimator=None, paras=None):
-        if type(estimator) is str:
-            estimator_name = validator.check_str("estimator", estimator, self.SUPPORT["estimator"])
-            return get_general_estimator(self.problem, estimator_name, paras)
-        elif (hasattr(estimator, 'fit') and hasattr(estimator, 'predict')) and \
-                (callable(estimator.fit) and callable(estimator.predict)):
-            return estimator
-        else:
-            raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
-
-    def _set_optimizer(self, optimizer=None, optimizer_paras=None):
-        if isinstance(optimizer, str):
-            opt_class = get_optimizer_by_class(optimizer)
-            if isinstance(optimizer_paras, dict):
-                return opt_class(**optimizer_paras)
-            else:
-                return opt_class(epoch=100, pop_size=30)
-        elif isinstance(optimizer, Optimizer):
-            if isinstance(optimizer_paras, dict):
-                if "name" in optimizer_paras:  # Check if key exists and remove it
-                    optimizer.name = optimizer_paras.pop("name")
-                optimizer.set_parameters(optimizer_paras)
-            return optimizer
-        else:
-            raise TypeError(f"optimizer needs to set as a string and supported by Mealpy library.")
-
-    def _set_metric(self, metric_name=None, list_supported_metrics=None):
-        if type(metric_name) is str:
-            return validator.check_str("obj_name", metric_name, list_supported_metrics)
-        else:
-            raise ValueError(f"obj_name should be a string and belongs to {list_supported_metrics}")
-
     def fit(self, X, y=None, test_size=0.2, fit_weights=(0.9, 0.1), transfer_func="vstf_01", fs_problem=None):
         """
         Fit the MhaSelector to the data, performing feature selection based on the specified parameters.
@@ -182,57 +221,20 @@ class MhaSelector(Selector):
         fit_weights : tuple, default=(0.9, 0.1)
         transfer_func : str or callable, default="vstf_01"
         fs_problem : None, callable, or FeatureSelectionProblem, default=None
+            A custom problem instance supplies its own split. A factory receives
+            the split and estimator prepared by this selector.
         """
+        X, y = check_X_y(X, y, dtype=float, accept_sparse="csr", y_numeric=self.problem == "regression")
+        seed = self._run_seed()
         self.estimator = self._set_estimator(self.estimator, self.estimator_paras)
-        self.optimizer = self._set_optimizer(self.optimizer, self.optimizer_paras)
-
-        data = Data(X.copy(), y.copy())
-        data.split_train_test(test_size=test_size)
-
-        if self.problem == "classification":
-            if len(np.unique(y)) == 2:
-                self.obj_paras = {"average": "micro"}
-            else:
-                self.obj_paras = {"average": "weighted"}
-            if self.obj_name is None:
-                self.obj_name = "AS"
-            else:
-                self.obj_name = self._set_metric(self.obj_name, self.SUPPORT["classification_objective"])
-            minmax = self.SUPPORT["classification_objective"][self.obj_name]
-            metric_class = ClassificationMetric
-        else:
-            self.obj_paras = {}
-            if self.obj_name is None:
-                self.obj_name = "MSE"
-            else:
-                self.obj_name = self._set_metric(self.obj_name, self.SUPPORT["regression_objective"])
-            minmax = self.SUPPORT["regression_objective"][self.obj_name]
-            metric_class = RegressionMetric
-        fit_sign = -1 if minmax == "max" else 1
-        log_to = "console" if self.verbose else "None"
-        bounds = TransferBinaryVar(n_vars=data.X.shape[1], tf_func=transfer_func, lb=-8, ub=8,
-                                   all_zeros=False, name="my_var")
-        if callable(fs_problem):
-            prob = fs_problem(bounds=bounds, minmax=minmax, data=data, estimator=self.estimator,
-                              metric_class=metric_class, obj_name=self.obj_name, obj_paras=self.obj_paras,
-                              fit_weights=fit_weights, fit_sign=fit_sign, log_to=log_to)
-        elif isinstance(fs_problem, FeatureSelectionProblem):
-            prob = fs_problem
-        elif fs_problem is None:
-            prob = FeatureSelectionProblem(bounds=bounds, minmax=minmax, data=data, estimator=self.estimator,
-                                           metric_class=metric_class, obj_name=self.obj_name, obj_paras=self.obj_paras,
-                                           fit_weights=fit_weights, fit_sign=fit_sign, log_to=log_to)
-        else:
-            raise TypeError("fs_problem should be None, a FeatureSelectionProblem object, or a callable that returns one.")
-        g_best = self.optimizer.solve(prob, mode=self.mode, n_workers=self.n_workers,
-                                      termination=self.termination, seed=self.seed)
-        self.selected_feature_solution = self.optimizer.problem.decode_solution(g_best.solution)["my_var"]
-        self.selected_feature_masks = np.where(self.selected_feature_solution == 0, False, True)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]
-
-    def transform(self, X):
-        """Transform the input data X by selecting the features based on the fitted model."""
-        return X[:, self.selected_feature_indexes]
+        optimizer = self._set_optimizer(self.optimizer, self.optimizer_paras)
+        problem = self._make_problem(X, y, test_size, fit_weights, transfer_func, fs_problem, seed)
+        best = optimizer.solve(problem, mode=self.mode, n_workers=self.n_workers,
+                               termination=self.termination, seed=seed)
+        mask = _decode_feature_mask(optimizer.problem, best.solution)
+        self.optimizer = optimizer
+        self.seed_ = seed
+        return self._set_feature_mask(mask)
 
     def fit_transform(self, X, y=None, test_size=0.2, fit_weights=(0.9, 0.1), transfer_func="vstf_01", fs_problem=None):
         """ Fit the MhaSelector to the data and transform it by selecting the features."""
@@ -241,6 +243,8 @@ class MhaSelector(Selector):
 
     def get_best_information(self):
         """Get the best information from the optimizer after fitting."""
+        if not len(self.selected_feature_masks):
+            raise NotFittedError("Call fit before requesting the best solution.")
         return {
             "fit": self.optimizer.g_best.target.objectives[0],
             "obj": self.optimizer.g_best.target.objectives[1],
@@ -248,15 +252,12 @@ class MhaSelector(Selector):
         }
 
 
-class MultiMhaSelector(Selector):
+class MultiMhaSelector(_MetaheuristicSelector):
     """
     A class for Multi Metaheuristic-based Feature Selection (MultiMhaSelector) methods.
 
     Attributes
     ----------
-    SUPPORT : dict
-        A dictionary containing supported estimators, transfer functions, objectives, and optimizers.
-
     obj_name : str or None
         The name of the objective metric for the problem. Defaults to "AS" for classification and "MSE" for regression.
 
@@ -282,56 +283,24 @@ class MultiMhaSelector(Selector):
         Termination criteria for the optimization process.
 
     seed : int or None
-        Random seed for reproducibility.
+        Non-negative root seed for the split, unset estimator random states and
+        all optimizer trials. With None, a new seed is drawn. The fitted
+        ``seed_`` and ``list_seeds`` record the root and trial seeds.
 
-    verbose : bool
-        Controls verbosity of output.
-
-    Methods
-    -------
-    _set_estimator(estimator, paras)
-        Configures the estimator based on the input type.
-
-    _set_optimizers(list_optimizers, list_paras)
-        Configures the optimizers based on the input type.
-
-    _set_metric(metric_name, list_supported_metrics)
-        Validates and sets the objective metric.
-
-    fit(X, y, test_size, n_trials, n_jobs, fit_weights, transfer_func, save_path, save_results, fs_problem)
-        Fits the feature selection model to the data using multiple optimizers.
-
-    transform(X, trial, model, all_models)
-        Transforms the input data to include only selected features.
-
-    fit_transform(X, y, test_size, n_trials, n_jobs, fit_weights, transfer_func, save_path, save_results, fs_problem)
-        Fits the model and transforms the input data.
-
-    evaluate(estimator, estimator_paras, data, metrics, save_path, verbose)
-        Evaluates the selected features using the specified estimator and metrics.
-
-    export_boxplot_figures(xlabel, ylabel, title, show_legend, show_mean_only, exts)
-        Exports boxplot figures comparing models.
-
-    export_convergence_figures(xlabel, ylabel, title, exts)
-        Exports convergence figures for each trial.
+    verbose : bool, default=True
+        Use detailed console logs when true or Mealpy's progress bar when false.
 
     Examples
     --------
-    >>> from mafese.wrapper.mha import MultiMhaSelector
-    >>> selector = MultiMhaSelector(problem="classification", obj_name="AS",
-    >>>                              estimator="knn", list_optimizers=["BaseGA", "OriginalWOA"])
-    >>> selector.fit(X, y, n_trials=3, n_jobs=2)
-    >>> X_selected = selector.transform(X, trial=1, model="BaseGA")
+    >>> from mafese import MultiMhaSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = MultiMhaSelector(list_optimizers=["BaseGA", "OriginalWOA"],
+    ...                             list_optimizer_paras=[{"epoch": 2, "pop_size": 8}] * 2,
+    ...                             seed=42, verbose=False)
+    >>> _ = selector.fit(data.X, data.y, n_trials=1, save_results=False)
+    >>> sorted(selector.transform(data.X, all_models=True)["trial1"])
+    ['BaseGA', 'OriginalWOA']
     """
-    SUPPORT = {
-        "estimator": ["knn", "svm", "rf", "adaboost", "xgb", "tree", "ann"],
-        "transfer_func": ["vstf_01", "vstf_02", "vstf_03", "vstf_04", "sstf_01", "sstf_02", "sstf_03", "sstf_04"],
-        "regression_objective": get_all_regression_metrics(),
-        "classification_objective": get_all_classification_metrics(),
-        "optimizer": list(get_all_optimizers(verbose=False).keys())
-    }
-
     def __init__(self, problem="classification", obj_name=None, estimator="knn", estimator_paras=None,
                  list_optimizers=("BaseGA",), list_optimizer_paras=None,
                  mode='single', n_workers=None, termination=None, seed=None, verbose=True):
@@ -349,59 +318,34 @@ class MultiMhaSelector(Selector):
         self.list_optimizer_names = None
         self.list_optimizer_classes = list_optimizers
 
-    def _set_estimator(self, estimator=None, paras=None):
-        if type(estimator) is str:
-            estimator_name = validator.check_str("estimator", estimator, self.SUPPORT['estimator'])
-            return get_general_estimator(self.problem, estimator_name, paras), paras
-        elif (hasattr(estimator, 'fit') and hasattr(estimator, 'predict')) and (callable(estimator.fit) and callable(estimator.predict)):
-            return estimator, paras
-        else:
-            raise NotImplementedError(f"Your defined estimator needs to implement at least 'fit' and 'predict' functions.")
+    def _set_optimizers(self, list_optimizers, list_paras):
+        if not isinstance(list_optimizers, (list, tuple)) or not list_optimizers:
+            raise ValueError("list_optimizers must be a non-empty list or tuple.")
+        if list_paras is None:
+            list_paras = [None] * len(list_optimizers)
+        if not isinstance(list_paras, (list, tuple)) or len(list_paras) != len(list_optimizers):
+            raise ValueError("Supply one parameter dictionary per optimizer.")
+        optimizers = [self._set_optimizer(deepcopy(spec), parameters) for spec, parameters in zip(list_optimizers, list_paras)]
+        names = [optimizer.get_name() for optimizer in optimizers]
+        if len(set(names)) != len(names):
+            raise ValueError("Optimizer names must be unique. Pass a different name for each optimizer.")
+        return optimizers, names
 
-    def _set_optimizers(self, list_optimizers=None, list_paras=None):
-        if type(list_optimizers) not in (list, tuple):
-            raise ValueError("list_optimizers should be a list or tuple.")
-        else:
-            if list_paras is None or type(list_paras) not in (list, tuple):
-                list_paras = [{}, ] * len(list_optimizers)
-            elif len(list_paras) != len(list_optimizers):
-                raise ValueError("list_optimizer_paras should be a list with the same length as list_optimizers")
-            list_opts = []
-            for idx, opt in enumerate(list_optimizers):
-                if type(opt) is str:
-                    opt_class = get_optimizer_by_class(opt)
-                    if type(list_paras[idx]) is dict:
-                        list_opts.append(opt_class(**list_paras[idx]))
-                    else:
-                        list_opts.append(opt_class(epoch=100, pop_size=30))
-                elif isinstance(opt, Optimizer):
-                    if isinstance(list_paras[idx], dict):
-                        if "name" in list_paras[idx]:  # Check if key exists and remove it
-                            opt.name = list_paras[idx].pop("name")
-                        opt.set_parameters(list_paras[idx])
-                    list_opts.append(opt)
-                else:
-                    raise TypeError(f"optimizer needs to set as a string and supported by Mealpy library.")
-        return list_opts, list_paras
+    @staticmethod
+    def _run_trial(task, *, problem, mode, n_workers, termination, n_trials):
+        trial, template, seed = task
+        model = deepcopy(template)
+        fitted_problem = deepcopy(problem)
+        best = model.solve(fitted_problem, mode=mode, n_workers=n_workers, termination=deepcopy(termination), seed=seed)
+        result = {"model": model.get_name(), "trial": trial, "best_fitness": best.target.fitness,
+                  "seed": seed, "mode": model.mode}
+        mask = _decode_feature_mask(model.problem, best.solution)
+        history = model.history.list_global_best_fit
+        return result, mask, best.target.objectives, history, model if trial == n_trials else None
 
-    def _set_metric(self, metric_name=None, list_supported_metrics=None):
-        if type(metric_name) is str:
-            return validator.check_str("obj_name", metric_name, list_supported_metrics)
-        else:
-            raise ValueError(f"obj_name should be a string and belongs to {list_supported_metrics}")
-
-    def __run__(self, id_trial, model, problem, mode="single", n_workers=2, termination=None, seeds=None):
-        g_best = model.solve(problem, mode=mode, n_workers=n_workers, termination=termination, seed=seeds[id_trial-1])
-        return {
-            "id_trial": id_trial,
-            "best_fitness": g_best.target.fitness,
-            "best_solution": [model.problem.decode_solution(g_best.solution)["my_var"], g_best.target.objectives],
-            "convergence": model.history.list_global_best_fit
-        }
-
-    def fit(self, X, y=None, test_size = 0.2, n_trials=2, n_jobs=None,
-            fit_weights=(0.9, 0.1), transfer_func = "vstf_01",
-            save_path="history", save_results=True, fs_problem = None):
+    def fit(self, X, y=None, test_size=0.2, n_trials=2, n_jobs=None,
+            fit_weights=(0.9, 0.1), transfer_func="vstf_01",
+            save_path="history", save_results=True, fs_problem=None):
         """
         Parameters
         ----------
@@ -415,10 +359,13 @@ class MultiMhaSelector(Selector):
             The proportion of the dataset to include in the test split. Must be between 0.0 and 1.0.
 
         n_trials : int, default=2
-            The number of trials to run for each optimizer. Each trial will use a different random seed.
+            Number of trials per optimizer. Every optimizer uses the same seed
+            for a given trial, and each trial starts from an independent state.
 
-        n_jobs : int, None.
-            Number of processes will be used to speed up the computation (<=1 or None: sequential, >=2: parallel)
+        n_jobs : int or None, default=None
+            Number of processes used to schedule optimizer trials. None or at
+            most one runs trials sequentially. ``mode`` controls execution
+            inside each optimizer.
 
         fit_weights : list, tuple or np.ndarray, default = (0.9, 0.1)
             The first weight is for objective value and the second weight is for the number of features
@@ -428,129 +375,86 @@ class MultiMhaSelector(Selector):
                 - v-shape transfer function: "vstf_01", "vstf_02", "vstf_03", "vstf_04"
                 - s-shape transfer function: "sstf_01", "sstf_02", "sstf_03", "sstf_04"
 
-            If `callable` function, make sure it return a list/tuple/np.ndarray values.
+            A callable must return an array-like of transfer probabilities.
 
-        save_path : str. The path to the folder that hold results
+        save_path : str or Path, default="history"
+            Directory for the CSV files.
 
-        save_results : bool.
-            Save the global best fitness and loss (convergence/fitness) during generations to csv file (default: True)
+        save_results : bool, default=True
+            Write solution, best-fitness and convergence CSV files. The
+            best-fitness file includes the root seed, trial seed and actual mode.
+
+        fs_problem : None, callable, or FeatureSelectionProblem, default=None
+            A custom problem instance supplies its own split. A factory receives
+            the split and estimator prepared by this selector.
         """
-        self.estimator, self.estimator_paras = self._set_estimator(self.estimator, self.estimator_paras)
-        self.list_optimizers, self.list_optimizer_paras = self._set_optimizers(self.list_optimizers, self.list_optimizer_paras)
-        self.list_optimizer_names = [opt.get_name() for opt in self.list_optimizers]
+        if isinstance(n_trials, bool) or not isinstance(n_trials, Integral) or not 1 <= n_trials <= 100000:
+            raise ValueError("n_trials must be an integer in [1, 100000].")
+        n_trials = int(n_trials)
+        if n_jobs is not None and (isinstance(n_jobs, bool) or not isinstance(n_jobs, Integral)):
+            raise ValueError("n_jobs must be an integer or None.")
 
-        data = Data(X.copy(), y.copy())
-        data.split_train_test(test_size=test_size)
+        X, y = check_X_y(X, y, dtype=float, accept_sparse="csr", y_numeric=self.problem == "regression")
+        seed = self._run_seed()
+        self.estimator = self._set_estimator(self.estimator, self.estimator_paras)
+        optimizers, names = self._set_optimizers(self.list_optimizer_classes, self.list_optimizer_paras)
+        problem = self._make_problem(X, y, test_size, fit_weights, transfer_func, fs_problem, seed)
+        seeds = [seed]
+        trial_stream = np.random.SeedSequence(seed).spawn(2)[1]
+        seeds.extend(int(child.generate_state(1, dtype=np.uint64)[0]) for child in trial_stream.spawn(n_trials - 1))
 
-        if self.problem == "classification":
-            if len(np.unique(y)) == 2:
-                self.obj_paras = {"average": "micro"}
-            else:
-                self.obj_paras = {"average": "weighted"}
-            if self.obj_name is None:
-                self.obj_name = "AS"
-            else:
-                self.obj_name = self._set_metric(self.obj_name, self.SUPPORT["classification_objective"])
-            minmax = self.SUPPORT["classification_objective"][self.obj_name]
-            metric_class = ClassificationMetric
-        else:
-            self.obj_paras = {}
-            if self.obj_name is None:
-                self.obj_name = "MSE"
-            else:
-                self.obj_name = self._set_metric(self.obj_name, self.SUPPORT["regression_objective"])
-            minmax = self.SUPPORT["regression_objective"][self.obj_name]
-            metric_class = RegressionMetric
-        fit_sign = -1 if minmax == "max" else 1
-        log_to = "console" if self.verbose else "None"
-        bounds = TransferBinaryVar(n_vars=data.X.shape[1], tf_func=transfer_func, lb=-8, ub=8,
-                                   all_zeros=False, name="my_var")
-        if callable(fs_problem):
-            prob = fs_problem(bounds=bounds, minmax=minmax, data=data, estimator=self.estimator,
-                              metric_class=metric_class, obj_name=self.obj_name, obj_paras=self.obj_paras,
-                              fit_weights=fit_weights, fit_sign=fit_sign, log_to=log_to)
-        elif isinstance(fs_problem, FeatureSelectionProblem):
-            prob = fs_problem
-        elif fs_problem is None:
-            prob = FeatureSelectionProblem(bounds=bounds, minmax=minmax, data=data, estimator=self.estimator,
-                                           metric_class=metric_class, obj_name=self.obj_name, obj_paras=self.obj_paras,
-                                           fit_weights=fit_weights, fit_sign=fit_sign, log_to=log_to)
-        else:
-            raise TypeError("fs_problem should be None, a FeatureSelectionProblem object, or a callable that returns one.")
-        list_problems = [deepcopy(prob) for _ in range(len(self.list_optimizers))]
-        self.n_trials = validator.check_int("n_trials", n_trials, [1, 100000])
-        if self.seed is not None and isinstance(self.seed, numbers.Number):
-            if self.n_trials == 1:
-                self.list_seeds = [self.seed]
-            else:
-                generator = np.random.default_rng(self.seed)
-                self.list_seeds = generator.integers(low=0, high=100000 - 1, size=self.n_trials).tolist()
-        else:
-            self.list_seeds = [None] * self.n_trials
+        best_fitness = []
+        fitted = {}
+        solutions = {f"trial{trial}": {} for trial in range(1, n_trials + 1)}
+        masks = {trial: {} for trial in solutions}
+        indexes = {trial: {} for trial in solutions}
+        positions = {trial: {} for trial in solutions}
+        convergence = {trial: {} for trial in solutions}
+        tasks = ((trial, model, trial_seed) for model in optimizers for trial, trial_seed in enumerate(seeds, start=1))
+        run = partial(self._run_trial, problem=problem, mode=self.mode, n_workers=self.n_workers,
+                      termination=self.termination, n_trials=n_trials)
+        workers = min(n_jobs, len(optimizers) * n_trials) if n_jobs is not None and n_jobs > 1 else 1
+        with (parallel.ProcessPoolExecutor(max_workers=workers) if workers > 1 else nullcontext()) as executor:
+            results = executor.map(run, tasks) if executor is not None else map(run, tasks)
+            for result, mask, objectives, history, model in results:
+                name = result["model"]
+                label = f"trial{result['trial']}"
+                solutions[label][name] = np.asarray(mask, dtype=int)
+                masks[label][name] = solutions[label][name].astype(bool)
+                indexes[label][name] = np.flatnonzero(masks[label][name])
+                best_fitness.append({**result, "run_seed": seed})
+                if model is not None:
+                    fitted[name] = model
+                if save_results:
+                    positions[label][name] = np.concatenate((mask, objectives))
+                    convergence[label][name] = pd.Series(history)
+                if self.verbose:
+                    print(f"Optimizer {name}, {label}, best fitness {result['best_fitness']}")
 
-        if (isinstance(n_jobs, numbers.Number)) and (n_jobs >= 1):
-            n_jobs = validator.check_int("n_jobs", n_jobs, [2, min(61, os.cpu_count() - 1)])
-        else:
-            n_jobs = None
-        ## Check parent directories
-        Path(save_path).mkdir(parents=True, exist_ok=True)
+        trial_results = pd.DataFrame(best_fitness)
+        if save_results:
+            output = Path(save_path)
+            output.mkdir(parents=True, exist_ok=True)
+            trial_results.to_csv(output / "best_fitness.csv", index=False)
+            columns = [f"x{i}" for i in range(1, X.shape[1] + 1)] + ["fitness", "objective", "n_features"]
+            for trial in solutions:
+                positions_frame = pd.DataFrame.from_dict(positions[trial], orient="index", columns=columns)
+                positions_frame.to_csv(output / f"solution-{trial}.csv", index_label="Model")
+                pd.DataFrame(convergence[trial]).to_csv(output / f"convergence-{trial}.csv", index=False)
+
+        self.n_trials = n_trials
+        self.n_features_in_ = X.shape[1]
+        self.seed_ = seed
+        self.list_seeds = seeds
+        self.list_optimizers = [fitted[name] for name in names]
+        self.list_optimizer_names = names
+        self.trial_results_ = trial_results
+        self.list_selected_feature_solutions = solutions
+        self.list_selected_feature_masks = masks
+        self.list_selected_feature_indexes = indexes
         self.save_path = save_path
         self.save_results = save_results
-        best_fit_results = []
-        convergence_results = {}
-        solution_results = {}
-        position_results = {}
-        self.list_selected_feature_solutions = {}
-        self.list_selected_feature_masks = {}
-        self.list_selected_feature_indexes = {}
-        trial_list = list(range(1, self.n_trials + 1))
-        for idx in trial_list:
-            convergence_results[f"trial{idx}"] = {}
-            solution_results[f"trial{idx}"] = {}
-            position_results[f"trial{idx}"] = {}
-            self.list_selected_feature_solutions[f"trial{idx}"] = {}
-            self.list_selected_feature_masks[f"trial{idx}"] = {}
-            self.list_selected_feature_indexes[f"trial{idx}"] = {}
-        for id_model, model in enumerate(self.list_optimizers):
-            if n_jobs is None:
-                for idx in trial_list:
-                    result = self.__run__(idx, model=model, problem=list_problems[id_model], mode=self.mode,
-                                          n_workers=self.n_workers, termination=self.termination, seeds=self.list_seeds)
-                    best_fit_results.append({"model": model.get_name(), "trial": result['id_trial'], "best_fitness": result['best_fitness']})
-                    convergence_results[f"trial{result['id_trial']}"][model.get_name()] = result['convergence']
-                    solution_results[f"trial{result['id_trial']}"][model.get_name()] = result['best_solution']
-                    print(f"Solving problem: {list_problems[id_model].get_name()} using algorithm: {model.get_name()}, "
-                          f"on the: {result['id_trial']} trial, with best fitness: {result['best_fitness']}")
-            else:
-                with parallel.ProcessPoolExecutor(n_jobs) as executor:
-                    list_results = executor.map(partial(self.__run__, model=model, problem=list_problems[id_model],
-                                   mode=self.mode, n_workers=self.n_workers, termination=self.termination, seeds=self.list_seeds), trial_list)
-                    for result in list_results:
-                        best_fit_results.append({"model": model.get_name(), "trial": result['id_trial'], "best_fitness": result['best_fitness']})
-                        convergence_results[f"trial{result['id_trial']}"][model.get_name()] = result['convergence']
-                        solution_results[f"trial{result['id_trial']}"][model.get_name()] = result['best_solution']
-                        print(f"Solving problem: {list_problems[id_model].get_name()} using algorithm: {model.get_name()}, "
-                              f"on the: {result['id_trial']} trial, with best fitness: {result['best_fitness']}")
-
-        for trial_, models_ in solution_results.items():
-            for name_, sol in models_.items():
-                # Get the position, [fitness, objective, n_features]
-                position_results[trial_][name_] = np.concatenate((sol[0], sol[1]), axis=None)
-                self.list_selected_feature_solutions[trial_][name_] = np.array(sol[0], dtype=int)
-                self.list_selected_feature_masks[trial_][name_] = np.where(sol[0] == 0, False, True)
-                self.list_selected_feature_indexes[trial_][name_] = np.where(sol[0] == 1)[0]
-            indexes = [f"x{idx}" for idx in range(1, len(sol[0]) + 1)] + ["fitness", "objective", "n_features"]
-            df0 = pd.DataFrame(position_results[trial_])
-            df0["idx"] = indexes
-            df0.set_index("idx", inplace=True)
-            df0.T.to_csv(f"{save_path}/solution-{trial_}.csv", index_label="Model")
-
-        if save_results:
-            df1 = pd.DataFrame(best_fit_results)
-            df1.to_csv(f"{save_path}/best_fitness.csv", index=False)
-            for idx in trial_list:
-                df2 = pd.DataFrame(convergence_results[f"trial{idx}"])
-                df2.to_csv(f"{save_path}/convergence-trial{idx}.csv", index=False)
+        return self
 
     def export_boxplot_figures(self, xlabel="Model", ylabel="Global best fitness value",
                                title="Boxplot of comparison models", show_legend=True, show_mean_only=False, exts=(".png", ".pdf")):
@@ -615,48 +519,43 @@ class MultiMhaSelector(Selector):
             for idx, ext in enumerate(exts):
                 fig.write_image(f"{self.save_path}/convergence-trial{trial}{ext}")
 
-    def transform(self, X, trial=1, model="BaseGA", all_models=False):
-        """
-        Transform the input data X by selecting the features based on the fitted model.
+    def transform(self, X, trial=1, model=None, all_models=False):
+        """Select columns for one trial and model or return a dictionary of all results.
 
-        Parameters
-        ----------
-        X : {array-like, sparse matrix} of shape (n_samples, n_features)
-        trial : int, default=1
-        model : str, default="BaseGA"
-        all_models : bool, default=False
+        When model is omitted, use the first configured optimizer. A model can
+        be identified by its optimizer class name or its custom run name.
         """
+        if not hasattr(self, "list_selected_feature_indexes"):
+            raise NotFittedError("Call fit before transforming data with MultiMhaSelector.")
+        if not hasattr(self, "n_features_in_"):
+            self.n_features_in_ = len(next(iter(self.list_selected_feature_masks["trial1"].values())))
         if all_models:
-            dict_X = {}
-            for trial_, models_ in self.list_selected_feature_indexes.items():
-                dict_X[trial_] = {}
-                for name_, indexes in models_.items():
-                    dict_X[trial_][name_] = deepcopy(X[:, indexes])
-            return dict_X
-        else:
-            if isinstance(trial, numbers.Number) and 1 <= trial <= self.n_trials:
-                if type(model) is str:
-                    if model in self.list_optimizer_names:
-                        return X[:, self.list_selected_feature_indexes[f"trial{trial}"][model]]
-                    elif model in self.list_optimizer_classes:
-                        idx = np.where(np.array(self.list_optimizer_classes) == model)[0]
-                        return X[:, self.list_selected_feature_indexes[f"trial{trial}"][self.list_optimizer_names[idx[0]]]]
-                    else:
-                        raise ValueError(f"model: {model} is not trained yet.")
-                else:
-                    raise ValueError(f"model: {model} should be a string and should have been trained.")
-            else:
-                raise ValueError("trial index should be >= 1 and <= n_trials.")
+            return {trial_name: {name: self._transform_columns(X, indexes) for name, indexes in models.items()}
+                    for trial_name, models in self.list_selected_feature_indexes.items()}
+        if not isinstance(trial, Integral) or not 1 <= trial <= self.n_trials:
+            raise ValueError(f"trial must be an integer in [1, {self.n_trials}].")
+        models = self.list_selected_feature_indexes[f"trial{trial}"]
+        if model is None:
+            model = self.list_optimizer_names[0]
+        if not isinstance(model, str):
+            raise ValueError("model must be an optimizer name.")
+        if model not in models:
+            aliases = {spec: name for spec, name in zip(self.list_optimizer_classes, self.list_optimizer_names)
+                       if isinstance(spec, str)}
+            model = aliases.get(model, model)
+        if model not in models:
+            raise ValueError(f"Optimizer {model!r} has no results for trial {trial}.")
+        return self._transform_columns(X, models[model])
 
-    def fit_transform(self, X, y=None, test_size = 0.2, n_trials=2, n_jobs=None,
-            fit_weights=(0.9, 0.1), transfer_func = "vstf_01",
-            save_path="history", save_results=True, fs_problem = None):
+    def fit_transform(self, X, y=None, test_size=0.2, n_trials=2, n_jobs=None,
+                      fit_weights=(0.9, 0.1), transfer_func="vstf_01",
+                      save_path="history", save_results=True, fs_problem=None):
         """ Fit the MultiMhaSelector to the data and transform it by selecting the features."""
         self.fit(X, y, test_size, n_trials, n_jobs, fit_weights,
                  transfer_func, save_path, save_results, fs_problem)
-        return self.transform(X, trial=1, model="BaseGa", all_models=False)
+        return self.transform(X)
 
-    def evaluate(self, estimator=None, estimator_paras=None, data=None, metrics=None, save_path="history", verbose=False):
+    def evaluate(self, estimator=None, estimator_paras=None, data=None, metrics=None, save_path=None, verbose=False):
         """
         Evaluate the new dataset. We will re-train the estimator with training set
         and return the metrics of both training and testing set
@@ -685,29 +584,19 @@ class MultiMhaSelector(Selector):
             Depend on the regression or classification you are trying to tackle. The supported metrics can be found at:
             https://github.com/thieu1995/permetrics
 
-        save_path : str, default="history"
-            The path to save the file
+        save_path : str or Path, default=None
+            Where to save the evaluation CSV. Defaults to the fit output directory.
 
         verbose : bool, default=False
             Print the results to console or not.
 
         Returns
         -------
-        metrics_results: dict.
-            The metrics for both training and testing set.
+        pandas.DataFrame
+            Training and testing metrics for each optimizer and trial.
         """
 
-        if estimator is None:
-            if self.estimator is None:
-                raise ValueError("You need to set estimator to evaluate the data.")
-            est_ = self.estimator
-        elif type(estimator) is str:
-            estimator_name = validator.check_str("estimator", estimator, self.SUPPORTED_ESTIMATORS)
-            est_ = get_general_estimator(self.problem, estimator_name, estimator_paras)
-        elif (hasattr(estimator, 'fit') and hasattr(estimator, 'predict')) and (callable(estimator.fit) and callable(estimator.predict)):
-            est_ = estimator
-        else:
-            raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
+        template = self._evaluation_estimator(estimator, estimator_paras)
         if (metrics is None) or (type(metrics) not in (tuple, list)):
             raise ValueError("You need to pass a tuple/list of performance metrics. See the supported metrics at https://github.com/thieu1995/permetrics")
         if isinstance(data, Data):
@@ -716,6 +605,7 @@ class MultiMhaSelector(Selector):
             dict_X_test = self.transform(data.X_test, all_models=True)
             for trial_, model_ in dict_X_train.items():
                 for name_, X_train_selected in model_.items():
+                    est_ = clone(template, safe=False)
                     est_.fit(X_train_selected, data.y_train)
                     y_train_pred = est_.predict(X_train_selected)
                     y_test_pred = est_.predict(dict_X_test[trial_][name_])
@@ -725,6 +615,9 @@ class MultiMhaSelector(Selector):
             if verbose:
                 print(list_results)
             df = pd.DataFrame(list_results)
-            df.to_csv(f"{save_path}/evaluation_results.csv", index_label="Index")
+            output = Path(self.save_path if save_path is None else save_path)
+            output.mkdir(parents=True, exist_ok=True)
+            df.to_csv(output / "evaluation_results.csv", index_label="Index")
+            return df
         else:
             raise ValueError("'data' should be an instance of Data class.")

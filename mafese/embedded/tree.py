@@ -4,7 +4,6 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numpy as np
 from sklearn.feature_selection import SelectFromModel
 from mafese.selector import Selector
 from mafese.utils import validator
@@ -55,27 +54,11 @@ class TreeSelector(Selector):
 
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the Tree-based FS method
-
-    >>> import pandas as pd
-    >>> from mafese.embedded.tree import TreeSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> feat_selector = TreeSelector(problem="classification", estimator="tree")
-    >>> # find all relevant features
-    >>> feat_selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(feat_selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(feat_selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(feat_selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = feat_selector.transform(X)
+    >>> from mafese import TreeSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = TreeSelector(estimator_paras={"random_state": 42}, threshold=-float("inf"), max_features=2)
+    >>> selector.fit_transform(data.X, data.y).shape
+    (150, 2)
     """
 
     SUPPORTED = ["rf", "adaboost", "xgb", "tree"]
@@ -96,9 +79,3 @@ class TreeSelector(Selector):
             return get_tree_based_estimator(self.problem, estimator_name, paras)
         else:
             raise TypeError("Estimator should be a string.")
-
-    def fit(self, X, y=None):
-        self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.get_support()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]

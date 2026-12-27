@@ -6,6 +6,8 @@
 
 import numpy as np
 from sklearn.feature_selection import SelectFromModel
+from sklearn.linear_model import Lasso
+from sklearn.preprocessing import LabelEncoder
 from mafese.selector import Selector
 from mafese.utils import validator
 from mafese.utils.estimator import get_lasso_based_estimator
@@ -54,27 +56,11 @@ class LassoSelector(Selector):
 
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the Lasso-based FS method
-
-    >>> import pandas as pd
-    >>> from mafese.embedded.lasso import LassoSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> feat_selector = LassoSelector(problem="classification", estimator="lasso", estimator_paras={"alpha": 0.1})
-    >>> # find all relevant features
-    >>> feat_selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(feat_selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(feat_selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(feat_selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = feat_selector.transform(X)
+    >>> from mafese import LassoSelector, get_dataset
+    >>> data = get_dataset("diabetes")
+    >>> selector = LassoSelector(problem="regression", threshold=-float("inf"), max_features=2)
+    >>> selector.fit_transform(data.X, data.y).shape[1]
+    2
     """
 
     SUPPORT = {
@@ -98,8 +84,8 @@ class LassoSelector(Selector):
         else:
             raise TypeError("Estimator should be a string.")
 
-    def fit(self, X, y=None):
-        self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.get_support()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]
+    def fit(self, X, y=None, **fit_params):
+        if self.problem == "classification" and y is not None and isinstance(self.estimator, Lasso):
+            if np.asarray(y).dtype.kind in "OSU":
+                y = LabelEncoder().fit_transform(y)
+        return super().fit(X, y, **fit_params)

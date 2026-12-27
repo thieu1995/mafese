@@ -5,6 +5,9 @@
 # --------------------------------------------------%
 
 from abc import ABC
+import numpy as np
+from scipy.sparse import issparse
+from sklearn.exceptions import NotFittedError
 from mafese.utils import validator
 from mafese.utils.estimator import get_general_estimator
 from mafese.utils.evaluator import get_metrics, get_all_classification_metrics, get_all_regression_metrics
@@ -38,7 +41,7 @@ class Selector(ABC):
         else:
             return validator.check_str("problem", problem, self.SUPPORTED_PROBLEMS)
 
-    def fit(self, X, y=None):
+    def fit(self, X, y=None, **fit_params):
         """Learn the features to select from X.
 
         Parameters
@@ -56,7 +59,24 @@ class Selector(ABC):
         self : object
             Returns the instance itself.
         """
-        return self.selector.fit(X, y)
+        self.selector.fit(X, y, **fit_params)
+        return self._set_feature_mask(self.selector.get_support())
+
+    def _set_feature_mask(self, mask):
+        self.selected_feature_masks = np.asarray(mask, dtype=bool)
+        self.selected_feature_indexes = np.flatnonzero(self.selected_feature_masks)
+        self.selected_feature_solution = self.selected_feature_masks.astype(int)
+        self.n_features_in_ = self.selected_feature_masks.size
+        return self
+
+    def _transform_columns(self, X, indexes):
+        n_features = getattr(self, "n_features_in_", len(self.selected_feature_masks))
+        if not n_features:
+            raise NotFittedError(f"Call fit before transforming data with {type(self).__name__}.")
+        X = X.tocsr() if issparse(X) else np.asarray(X)
+        if X.ndim != 2 or X.shape[1] != n_features:
+            raise ValueError(f"X must have {n_features} features, as seen during fit.")
+        return X[:, indexes]
 
     def transform(self, X):
         """Reduce X to the selected features.
@@ -71,7 +91,9 @@ class Selector(ABC):
         X_r : array of shape [n_samples, n_selected_features]
             The input samples with only the selected features.
         """
-        return self.selector.transform(X)
+        if self.selector is not None:
+            return self.selector.transform(X)
+        return self._transform_columns(X, self.selected_feature_indexes)
 
     def fit_transform(self, X, y=None, **fit_params):
         """
@@ -97,7 +119,21 @@ class Selector(ABC):
         X_new : ndarray array of shape (n_samples, n_features_new)
             Transformed array.
         """
-        return self.selector.fit_transform(X, y, **fit_params)
+        self.fit(X, y, **fit_params)
+        return self.transform(X)
+
+    def _evaluation_estimator(self, estimator, estimator_paras):
+        if estimator is None:
+            estimator = self.estimator
+            estimator_paras = getattr(self, "estimator_paras", None)
+            if estimator is None:
+                raise ValueError("You need to set estimator to evaluate the data.")
+        if isinstance(estimator, str):
+            name = validator.check_str("estimator", estimator, self.SUPPORTED_ESTIMATORS)
+            return get_general_estimator(self.problem, name, estimator_paras)
+        if callable(getattr(estimator, "fit", None)) and callable(getattr(estimator, "predict", None)):
+            return estimator
+        raise NotImplementedError("Your estimator needs to implement 'fit' and 'predict'.")
 
     def evaluate(self, estimator=None, estimator_paras=None, data=None, metrics=None):
         """
@@ -134,17 +170,7 @@ class Selector(ABC):
             The metrics for both training and testing set.
         """
 
-        if estimator is None:
-            if self.estimator is None:
-                raise ValueError("You need to set estimator to evaluate the data.")
-            est_ = self.estimator
-        elif type(estimator) is str:
-            estimator_name = validator.check_str("estimator", estimator, self.SUPPORTED_ESTIMATORS)
-            est_ = get_general_estimator(self.problem, estimator_name, estimator_paras)
-        elif (hasattr(estimator, 'fit') and hasattr(estimator, 'predict')) and (callable(estimator.fit) and callable(estimator.predict)):
-            est_ = estimator
-        else:
-            raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
+        est_ = self._evaluation_estimator(estimator, estimator_paras)
         if (metrics is None) or (type(metrics) not in (tuple, list)):
             raise ValueError("You need to pass a tuple/list of performance metrics. See the supported metrics at https://github.com/thieu1995/permetrics")
         if isinstance(data, Data):

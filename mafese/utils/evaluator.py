@@ -4,6 +4,7 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+import numpy as np
 from sklearn.model_selection import cross_val_score
 from sklearn.model_selection import cross_val_predict
 from sklearn.model_selection import cross_validate
@@ -14,12 +15,24 @@ from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 
 
+def _metric_labels(values):
+    labels = np.asarray(values)
+    if labels.dtype.kind == "O":
+        labels = np.asarray(labels.tolist())
+    return labels.astype(int) if labels.dtype.kind == "b" else labels
+
+
+def classification_evaluator(y_true, y_pred):
+    """Create a Permetrics evaluator for numeric, Boolean, or string labels."""
+    return ClassificationMetric(_metric_labels(y_true), _metric_labels(y_pred))
+
+
 def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
     if problem == "regression":
         evaluator = RegressionMetric(y_true, y_pred)
         paras = [{"decimal": 4}, ] * len(metrics)
     else:
-        evaluator = ClassificationMetric(y_true, y_pred)
+        evaluator = classification_evaluator(y_true, y_pred)
         paras = [{"average": "weighted"}, ] * len(metrics)
     if type(metrics) is dict:
         result = evaluator.get_metrics_by_dict(metrics)

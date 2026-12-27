@@ -19,6 +19,14 @@ mafese.filter
    :undoc-members:
    :show-inheritance:
 
+mafese.unsupervised
+-------------------
+
+.. automodule:: mafese.unsupervised
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 
 mafese submodule
 ----------------

@@ -4,7 +4,6 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import numpy as np
 from sklearn.feature_selection import SequentialFeatureSelector as SFS
 from mafese.selector import Selector
 from mafese.utils import validator
@@ -37,8 +36,8 @@ class SequentialSelector(Selector):
         The parameters of the estimator, please see the official document of scikit-learn to selected estimator.
         If None, we use the default parameter for selected estimator
 
-    n_features : int or float, default=3
-        The number of features to select. If `None`, half of the features are selected.
+    n_features : int, float or "auto", default=3
+        With "auto" and no tolerance, half of the features are selected. `None` also selects half.
         If integer, the parameter is the absolute number of features to select.
         If float between 0 and 1, it is the fraction of features to  select.
 
@@ -52,7 +51,7 @@ class SequentialSelector(Selector):
         `tol` is enabled only when `n_features` is `"auto"`.
 
     scoring : str or callable, default=None
-        A single str (see :ref:`scoring_parameter`) or a callable to evaluate the predictions on the test set.
+        A scikit-learn scorer name or a callable to evaluate the predictions on the test set.
         NOTE that when using a custom scorer, it should return a single value. If None, the estimator's score method is used.
 
     cv : int, cross-validation generator or an iterable, default=None
@@ -60,7 +59,7 @@ class SequentialSelector(Selector):
 
         - None, to use the default 5-fold cross validation,
         - integer, to specify the number of folds in a `(Stratified)KFold`,
-        - :term:`CV splitter`,
+        - a cross-validation splitter,
         - An iterable yielding (train, test) splits as arrays of indices.
 
         For integer/None inputs, if the estimator is a classifier and ``y`` is either binary or multiclass,
@@ -74,27 +73,11 @@ class SequentialSelector(Selector):
 
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the Sequential-based (forward, backward) FS method
-
-    >>> import pandas as pd
-    >>> from mafese.wrapper.sequential import SequentialSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> feat_selector = SequentialSelector(problem="classification", estimator="knn", n_features=5, direction="forward")
-    >>> # find all relevant features
-    >>> feat_selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(feat_selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(feat_selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(feat_selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = feat_selector.transform(X)
+    >>> from mafese import SequentialSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = SequentialSelector(n_features=2, scoring="accuracy", cv=3)
+    >>> selector.fit_transform(data.X, data.y).shape
+    (150, 2)
     """
 
     SUPPORT = ["knn", "svm", "rf", "adaboost", "xgb", "tree", "ann"]
@@ -110,7 +93,9 @@ class SequentialSelector(Selector):
         self.scoring = scoring
         self.cv = cv
         self.n_jobs = n_jobs
-        self.selector = SFS(estimator=self.estimator, n_features_to_select=self.n_features, direction=self.direction)
+        count = "auto" if self.n_features is None else self.n_features
+        self.selector = SFS(estimator=self.estimator, n_features_to_select=count, direction=self.direction,
+                            tol=self.tol, scoring=self.scoring, cv=self.cv, n_jobs=self.n_jobs)
 
     def _set_estimator(self, estimator=None, paras=None):
         if type(estimator) is str:
@@ -120,9 +105,3 @@ class SequentialSelector(Selector):
             return estimator
         else:
             raise NotImplementedError(f"Your estimator needs to implement at least 'fit' and 'predict' functions.")
-
-    def fit(self, X, y=None):
-        self.selector = self.selector.fit(X, y)
-        self.selected_feature_masks = self.selector.support_.copy()
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]

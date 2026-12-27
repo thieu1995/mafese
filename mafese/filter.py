@@ -5,6 +5,7 @@
 # --------------------------------------------------%
 
 import numpy as np
+from sklearn.utils.validation import check_X_y
 from mafese.selector import Selector
 from mafese.utils import validator, correlation
 
@@ -27,6 +28,7 @@ class FilterSelector(Selector):
             - "KENDALL":  Kendall Tau correlation
             - "SPEARMAN": Spearman’s Rho correlation
             - "POINT": Point-biserial correlation
+            - "GUMBEL": Gumbel copula upper-tail dependence for binary classification
             - "RELIEF": Original Relief method
             - "RELIEF-F": Weighted average Relief based on the frequency of each class
             - "VLS-RELIEF-F": Very Large Scale ReliefF
@@ -45,16 +47,19 @@ class FilterSelector(Selector):
 
     n_features: int or float, default=3
         If integer, the parameter is the absolute number of features to select.
-        If float between 0 and 1, it is the fraction of features to select.
+        If float between 0 and 1, it is the fraction of features to select, rounded up.
 
     n_neighbors : int, default=5, Optional
-        Number of neighbors to use for computing feature importance scores of Relief-based family
+        Number of neighbors per class for Relief-F and VLS-Relief-F. Relief uses one hit and one miss.
 
     n_bins : int, default=10, Optional
         Number of bins to use for discretizing the target variable of Relief-based family in regression problems.
 
     normalized: bool, default=True, Optional
         Normalize feature importance scores by the number of instances in the dataset
+
+    random_state : int, RandomState or None, default=None
+        Random seed for mutual information and VLS-Relief-F.
 
     Attributes
     ----------
@@ -69,34 +74,24 @@ class FilterSelector(Selector):
     method_name: str
         The method that will be used
 
+    feature_scores_ : ndarray
+        Feature scores before selection. Correlation methods rank by absolute score.
+
     Examples
     --------
-    The following example shows how to retrieve the most informative features in the FilterSelector FS method
-
-    >>> import pandas as pd
-    >>> from mafese.filter import FilterSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> feat_selector = FilterSelector(problem='classification', method='SPEARMAN', n_features=5)
-    >>> # find all relevant features
-    >>> feat_selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(feat_selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(feat_selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(feat_selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = feat_selector.transform(X)
+    >>> from mafese import FilterSelector, get_dataset
+    >>> data = get_dataset("Iris")
+    >>> selector = FilterSelector(method="ANOVA", n_features=2)
+    >>> selector.fit_transform(data.X, data.y).shape
+    (150, 2)
+    >>> selector.selected_feature_indexes.tolist()
+    [2, 3]
     """
 
     SUPPORT = {
         "classification": {"CHI": "chi2_func", "ANOVA": "f_classification_func", "MI": "mutual_info_classif",
                            "KENDALL": "kendall_func", "SPEARMAN": "spearman_func", "POINT": "point_func",
+                           "GUMBEL": "gumbel_tail_func",
                            "RELIEF": "relief_func", "RELIEF-F": "relief_f_func",
                            "VLS-RELIEF-F": "vls_relief_f_func"},
         "regression": {"PEARSON": "r_regression", "ANOVA": "f_regression_func", "MI": "mutual_info_regression",
@@ -105,7 +100,8 @@ class FilterSelector(Selector):
                        "VLS-RELIEF-F": "vls_relief_f_func"}
     }
 
-    def __init__(self, problem="classification", method="ANOVA", n_features=3, n_neighbors=5, n_bins=10, normalized=True):
+    def __init__(self, problem="classification", method="ANOVA", n_features=3, n_neighbors=5, n_bins=10, normalized=True,
+                 random_state=None):
         super().__init__(problem)
         self.supported_methods = self.SUPPORT[self.problem]
         self.method, self.method_name = self._set_method(method)
@@ -113,6 +109,7 @@ class FilterSelector(Selector):
         self.n_neighbors = n_neighbors
         self.n_bins = n_bins
         self.normalized = normalized
+        self.random_state = random_state
 
     def _set_method(self, method=None):
         if type(method) is str:
@@ -122,18 +119,16 @@ class FilterSelector(Selector):
             raise TypeError(f"Your method needs to be a string.")
 
     def fit(self, X, y=None):
+        accept_sparse = "csr" if self.method_name in ("CHI", "ANOVA", "MI", "PEARSON") else False
+        X, y = check_X_y(X, y, dtype=float, accept_sparse=accept_sparse, y_numeric=self.problem == "regression")
         if self.method_name in ("RELIEF", "RELIEF-F", "VLS-RELIEF-F"):
-            importance_scores = self.method(X, y, n_neighbors=self.n_neighbors, n_bins=self.n_bins,
-                                            problem=self.problem, normalized=self.normalized)
+            scores = self.method(X, y, n_neighbors=self.n_neighbors, n_bins=self.n_bins, problem=self.problem,
+                                 normalized=self.normalized, random_state=self.random_state)
+        elif self.method_name == "MI":
+            scores = self.method(X, y, random_state=self.random_state)
         else:
-            importance_scores = self.method(X, y)
-        self.selected_feature_masks = correlation.select_bests(importance_scores, n_features=self.n_features)
-        self.selected_feature_solution = np.array(self.selected_feature_masks, dtype=int)
-        self.selected_feature_indexes = np.where(self.selected_feature_masks)[0]
-
-    def transform(self, X):
-        return X[:, self.selected_feature_indexes]
-
-    def fit_transform(self, X, y=None, **fit_params):
-        self.fit(X, y)
-        return self.transform(X)
+            scores = self.method(X, y)
+        ranked_scores = np.abs(scores) if self.method_name in ("PEARSON", "KENDALL", "SPEARMAN", "POINT") else scores
+        mask = correlation.select_bests(ranked_scores, n_features=self.n_features)
+        self.feature_scores_ = scores
+        return self._set_feature_mask(mask)

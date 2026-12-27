@@ -62,7 +62,7 @@ def get_recursive_estimator(problem, name, paras=None):
         if name == "rf":
             return RandomForestRegressor(**paras)
         elif name == "svm":
-            return SVR(**paras, kernel="linear")
+            return SVR(**{**paras, "kernel": "linear"})
         elif name == "adaboost":
             return AdaBoostRegressor(**paras)
         elif name == "xgb":
@@ -101,9 +101,12 @@ def get_lasso_based_estimator(problem, name, paras=None):
         if name == "lasso":
             return Lasso(**paras)
         elif name == "lr":
-            est = LogisticRegression(**paras)
-            est.set_params(**{"penalty": "l1", "solver": "liblinear"})
-            return est
+            params = {**paras, "solver": "saga", "l1_ratio": 1.0}
+            params.pop("penalty", None)
+            # Before scikit-learn 1.8, the penalty needed to be set explicitly.
+            if LogisticRegression().l1_ratio is None:
+                params["penalty"] = "elasticnet"
+            return LogisticRegression(**params)
         elif name == "svm":
             return LinearSVC(**paras)
         else:
