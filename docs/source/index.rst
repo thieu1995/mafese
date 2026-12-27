@@ -79,6 +79,12 @@ Features
    pages/quick_start.rst
 
 .. toctree::
+   :maxdepth: 2
+   :caption: Published methods
+
+   pages/gumbel
+
+.. toctree::
    :maxdepth: 4
    :caption: Models API:
 

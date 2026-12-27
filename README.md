@@ -151,6 +151,9 @@ multi = MultiMhaSelector(
 
 For more usage examples, see the [examples directory](https://github.com/thieu1995/mafese/tree/main/examples).
 
+Use `FilterSelector(method="GUMBEL", n_features=2)` to rank features by
+positive upper-tail association with a binary target. [Gumbel copula study (2026)](https://doi.org/10.1038/s41598-026-41874-9)
+
 Static image export with `MultiMhaSelector` uses Kaleido. With Kaleido 1.x,
 install Chrome or Chromium as described in the [Plotly export guide](https://plotly.com/python/static-image-export/).
 

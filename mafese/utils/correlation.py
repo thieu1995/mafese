@@ -45,6 +45,21 @@ def point_func(X, y):
     return np.array([stats.pointbiserialr(X[:, f], y).correlation for f in range(X.shape[1])])
 
 
+def gumbel_tail_func(X, y):
+    """Score positive upper-tail dependence for a binary target.
+
+    The higher ordered class is the positive class. Kendall's tau is
+    invariant to the rank transform used to form the copula observations.
+    """
+    classes, labels = np.unique(y, return_inverse=True)
+    if classes.size != 2:
+        raise ValueError("GUMBEL requires a binary target with exactly two classes.")
+    tau = kendall_func(X, labels)
+    positive_tau = np.clip(np.where(np.isnan(tau), 0.0, tau), 0.0, 1.0)
+    # Substituting 1 / theta = 1 - tau avoids the singularity at tau == 1.
+    return -2 * np.expm1(-np.log(2) * positive_tau)
+
+
 def select_bests(importance_scores=None, n_features=3):
     """
     Select features according to the k highest scores or percentile of the highest scores.

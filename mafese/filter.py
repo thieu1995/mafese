@@ -28,6 +28,7 @@ class FilterSelector(Selector):
             - "KENDALL":  Kendall Tau correlation
             - "SPEARMAN": Spearman’s Rho correlation
             - "POINT": Point-biserial correlation
+            - "GUMBEL": Gumbel copula upper-tail dependence for binary classification
             - "RELIEF": Original Relief method
             - "RELIEF-F": Weighted average Relief based on the frequency of each class
             - "VLS-RELIEF-F": Very Large Scale ReliefF
@@ -104,6 +105,7 @@ class FilterSelector(Selector):
     SUPPORT = {
         "classification": {"CHI": "chi2_func", "ANOVA": "f_classification_func", "MI": "mutual_info_classif",
                            "KENDALL": "kendall_func", "SPEARMAN": "spearman_func", "POINT": "point_func",
+                           "GUMBEL": "gumbel_tail_func",
                            "RELIEF": "relief_func", "RELIEF-F": "relief_f_func",
                            "VLS-RELIEF-F": "vls_relief_f_func"},
         "regression": {"PEARSON": "r_regression", "ANOVA": "f_regression_func", "MI": "mutual_info_regression",
