@@ -47,7 +47,7 @@ using meta-heuristic algorithms.
 * **Total Wrapper-based (Metaheuristic Algorithms)**: > 200 methods
 * **Filter methods:** ANOVA, mutual information, correlation and Relief variants
 * **Total Embedded-based (Tree and Lasso)**: > 10 methods
-* **Total Unsupervised-based**: >= 4 methods
+* **Unsupervised methods:** variance, mean absolute deviation, dispersion ratio, VIF and GSR-FS
 * **Total datasets:** 54 (47 classification and 7 regression)
 * **Total performance metrics**: >= 61 (45 regressions and 16 classifications)
 * **Total objective functions (as fitness functions)**: >= 61 (45 regressions and 16 classifications)
@@ -83,6 +83,7 @@ Features
    :caption: Published methods
 
    pages/gumbel
+   pages/gsr
 
 .. toctree::
    :maxdepth: 4

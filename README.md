@@ -34,7 +34,7 @@ Whether you're tackling classification or regression tasks, MAFESE helps automat
 * **🔄 Total Wrapper-based (Metaheuristic Algorithms):** > 200 methods
 * **📊 Filter methods:** ANOVA, mutual information, correlation and Relief variants
 * **🌳 Total Embedded-based (Tree and Lasso):** > 10 methods
-* **🔍 Total Unsupervised-based:** ≥ 4 methods
+* **🔍 Unsupervised methods:** variance, mean absolute deviation, dispersion ratio, VIF and GSR-FS
 * **📂 Built-in Datasets:** 54 (47 classification, 7 regression)
 * **📈 Total performance metrics:** ≥ 61 (45 regressions and 16 classifications)
 * **⚙️ Total objective functions (as fitness functions):** ≥ 61 (45 regressions and 16 classifications)
@@ -153,6 +153,10 @@ For more usage examples, see the [examples directory](https://github.com/thieu19
 
 Use `FilterSelector(method="GUMBEL", n_features=2)` to rank features by
 positive upper-tail association with a binary target. [Gumbel copula study (2026)](https://doi.org/10.1038/s41598-026-41874-9)
+
+Use `UnsupervisedSelector(method="GSR-FS", n_features=2, random_state=42)`
+to select structurally distinct features from unlabelled data. Leave
+`n_features=None` to use the permutation cutoff. [GSR-FS study (2026)](https://doi.org/10.3390/a19110966)
 
 Static image export with `MultiMhaSelector` uses Kaleido. With Kaleido 1.x,
 install Chrome or Chromium as described in the [Plotly export guide](https://plotly.com/python/static-image-export/).

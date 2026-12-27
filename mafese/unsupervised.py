@@ -9,6 +9,7 @@ from scipy.special import logsumexp
 from sklearn.utils.validation import check_array
 from mafese.selector import Selector
 from mafese.utils import validator
+from mafese.utils.gsr import select_gsr_features
 
 
 class UnsupervisedSelector(Selector):
@@ -26,44 +27,54 @@ class UnsupervisedSelector(Selector):
             - "MAD": Mean Absolute Difference, remove all features whose mad value smaller than a threshold.
             - "DR": Dispersion Ratio, remove all features whose dr value smaller than a threshold.
             - "MCL": Multicollinearity method, remove features whose Variance Inflation Factor (VIF) value higher than a threshold.
+            - "GSR-FS": Geometry-Supported Residual Feature Selection.
 
     threshold: int or float, default=10
         If method is `VAR`, the threshold should set a small number (i.g, 0.01, 0.1)
         If method is `MAD`, the threshold is depended on MAD values of features
         If method is `DR`, the threshold is depended on DR values of features
         If method is `MCL`, the threshold should set around 10.
+        For GSR-FS, the cutoff is estimated from permutations.
 
     n_features : int or None, default=None
-        Number of columns to select. With None, use the method's score threshold.
+        Number of columns to select. With None, use the method's score threshold
+        or GSR-FS's permutation cutoff.
+
+    n_permutations : int, default=200
+        Number of row permutations used to calibrate GSR-FS.
+
+    max_pairs : int, default=50000
+        Maximum number of sample pairs used by GSR-FS.
+
+    alpha : float, default=0.05
+        Upper-tail level for the GSR-FS automatic cutoff.
+
+    random_state : int or None, default=None
+        Seed for GSR-FS pair sampling and permutations.
 
     Attributes
     ----------
     support_values: np.ndarray
         The values of each feature
 
+    selection_order_ : ndarray
+        Feature indices in greedy selection order for GSR-FS.
+
+    null_threshold_ : float
+        GSR-FS's estimated max-null cutoff.
+
+    adjusted_p_values_ : ndarray
+        Permutation-adjusted p-values for the marginal GSR-FS support.
+
     Examples
     --------
     The following example shows how to retrieve the most informative features in the UnsupervisedSelector FS method
 
-    >>> import pandas as pd
-    >>> from mafese.unsupervised import UnsupervisedSelector
-    >>> # load dataset
-    >>> dataset = pd.read_csv('your_path/dataset.csv', index_col=0).values
-    >>> X, y = dataset[:, 0:-1], dataset[:, -1]     # Assumption that the last column is label column
-    >>> # define mafese feature selection method
-    >>> feat_selector = UnsupervisedSelector(problem='classification', method='DR', n_features=5)
-    >>> # find all relevant features
-    >>> feat_selector.fit(X, y)
-    >>> # check selected features - True (or 1) is selected, False (or 0) is not selected
-    >>> print(feat_selector.selected_feature_masks)
-    array([ True, True, True, False, False, True, False, False, False, True])
-    >>> print(feat_selector.selected_feature_solution)
-    array([ 1, 1, 1, 0, 0, 1, 0, 0, 0, 1])
-    >>> # check the index of selected features
-    >>> print(feat_selector.selected_feature_indexes)
-    array([ 0, 1, 2, 5, 9])
-    >>> # call transform() on X to filter it down to selected features
-    >>> X_filtered = feat_selector.transform(X)
+    >>> from mafese import UnsupervisedSelector, get_dataset
+    >>> X = get_dataset("Iris").X
+    >>> selector = UnsupervisedSelector(method="VAR", n_features=2)
+    >>> selector.fit_transform(X).shape
+    (150, 2)
     """
 
     SUPPORT = {
@@ -71,13 +82,19 @@ class UnsupervisedSelector(Selector):
         "DR": "Dispersion Ratio",
         "MAD": "Mean Absolute Difference",
         "MCL": "Multicollinearity",
+        "GSR-FS": "Geometry-Supported Residual Feature Selection",
     }
 
-    def __init__(self, problem="classification", method="MCL", n_features=None, threshold=10):
+    def __init__(self, problem="classification", method="MCL", n_features=None, threshold=10, *,
+                 n_permutations=200, max_pairs=50000, alpha=0.05, random_state=None):
         super().__init__(problem)
         self.method = self._set_method(method)
         self.n_features = n_features
         self.threshold = threshold
+        self.n_permutations = n_permutations
+        self.max_pairs = max_pairs
+        self.alpha = alpha
+        self.random_state = random_state
         self.support_values = None
 
     def _set_method(self, method=None):
@@ -132,6 +149,15 @@ class UnsupervisedSelector(Selector):
 
     def fit(self, X, y=None):
         X = check_array(X, dtype=float)
+        if self.method == "GSR-FS":
+            order, self.support_values, self.null_threshold_, self.adjusted_p_values_ = select_gsr_features(
+                X, self.n_features, self.n_permutations, self.max_pairs, self.alpha, self.random_state
+            )
+            self.selection_order_ = order
+            mask = np.zeros(X.shape[1], dtype=bool)
+            mask[order] = True
+            return self._set_feature_mask(mask)
+
         values = getattr(self, f"get_{self.method.lower()}")(X)
         lower_is_better = self.method == "MCL"
         if self.n_features is None:
